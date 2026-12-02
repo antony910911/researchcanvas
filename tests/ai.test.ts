@@ -215,3 +215,28 @@ describe('主張核實：AI 判斷原文是否支持', () => {
     expect(r.verdict).toBe('passage_abstract');
   });
 });
+
+describe('Ollama 混合內容偵測', () => {
+  it('http 網頁不受限', async () => {
+    const { mixedContentProblem } = await import('../src/ai/ollama');
+    expect(mixedContentProblem('http://192.168.1.5:11434', 'http:')).toBeNull();
+  });
+  it('https 網頁 + https Ollama（Tailscale）沒問題', async () => {
+    const { mixedContentProblem } = await import('../src/ai/ollama');
+    expect(mixedContentProblem('https://mac.tail1234.ts.net', 'https:')).toBeNull();
+  });
+  it('https 網頁 + http localhost：警告但不阻擋（Chrome 可用、Safari 不行）', async () => {
+    const { mixedContentProblem } = await import('../src/ai/ollama');
+    expect(mixedContentProblem('http://localhost:11434', 'https:')).toMatchObject({ blocked: false });
+  });
+  it('https 網頁 + http 區網 IP：阻擋並提示 Tailscale', async () => {
+    const { mixedContentProblem } = await import('../src/ai/ollama');
+    const r = mixedContentProblem('http://192.168.1.5:11434', 'https:')!;
+    expect(r.blocked).toBe(true);
+    expect(r.message).toMatch(/Tailscale/);
+  });
+  it('網址格式錯誤', async () => {
+    const { mixedContentProblem } = await import('../src/ai/ollama');
+    expect(mixedContentProblem('192.168.1.5', 'https:')!.blocked).toBe(true);
+  });
+});

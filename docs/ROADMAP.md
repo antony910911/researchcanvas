@@ -72,6 +72,8 @@
 - [x] 結構化輸出 + schema 驗證，失敗即停止並提示，不靜默切換到 Mock
 - [x] ChatGPT 匯入：真實模型判斷前 3 段是否支持主張；新增「原文與主張相反」；模型改寫的引文不採用
 - [x] 設定頁：取得金鑰步驟、免費層限制與隱私說明；頂列顯示目前 AI
+- [x] iPad 用 Ollama：連到另一台電腦（Tailscale https 網址），偵測 https／http 混合內容並提示
+- [x] GitHub Pages 自動部署、PR 檢查；架設說明（docs/SETUP.md）與使用說明（docs/GUIDE.md）
 - 驗收（需使用者填入金鑰）：以真實文獻池回答問題，每個引用都能定位原文
 
 之後
@@ -85,7 +87,6 @@
 
 - 同步：Supabase 免費方案（Auth + Postgres + RLS）或自架 PocketBase；以 `updatedAt` + 墓碑做 last-write-wins，卡片位置與修訂跨裝置同步
 - 斷線佇列、錯誤與重試、安全檢查（帳號隔離、金鑰不外洩）
-- README 部署指引（Cloudflare Pages / GitHub Pages 免費託管）
 
 ## V2 知識收斂
 

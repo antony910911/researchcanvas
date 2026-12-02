@@ -1,3 +1,4 @@
+import { touchPrefs } from '../sync/prefsClock';
 import { geminiProvider } from './gemini';
 import { mockProvider } from './mockProvider';
 import { ollamaProvider } from './ollama';
@@ -53,4 +54,5 @@ export function setActiveProvider(id: ProviderId) {
   } catch {
     /* ignore */
   }
+  touchPrefs();
 }

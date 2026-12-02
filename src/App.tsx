@@ -56,6 +56,13 @@ function Workspace() {
   const fileRef = useRef<HTMLInputElement>(null);
   const provider = getActiveProvider();
   const sync = syncLabel(useSyncState());
+  // 其他裝置同步來的設定（例如 AI 金鑰）套用後，重新顯示目前使用的 AI
+  const [, setPrefsTick] = useState(0);
+  useEffect(() => {
+    const on = () => setPrefsTick((n) => n + 1);
+    window.addEventListener('rc:prefs-synced', on);
+    return () => window.removeEventListener('rc:prefs-synced', on);
+  }, []);
 
   useEffect(() => startAutoSync(), []);
 

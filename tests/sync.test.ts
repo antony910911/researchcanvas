@@ -6,6 +6,9 @@ import { db, ResearchDB, useDatabase } from '../src/db/db';
 import { createProject, createQuestion, deleteQuestion, updateQuestion } from '../src/db/repo';
 import { syncNow } from '../src/sync/engine';
 import { generateSyncKey, setSyncSettings } from '../src/sync/settings';
+import { getAISettings, setAISettings } from '../src/ai/settings';
+import { getActiveProvider, setActiveProvider } from '../src/ai/registry';
+import { getGrabitSettings, setGrabitSettings } from '../src/sources/grabit';
 import type { D1Database, D1PreparedStatement, D1Result } from '../worker/d1';
 import worker, { handleApi, type Env } from '../worker/index';
 import { authenticate } from '../worker/sync';
@@ -202,6 +205,70 @@ describe('跨裝置同步', () => {
     useDatabase(await device('A'));
     vi.stubGlobal('fetch', async () => new Response('<!doctype html><html></html>', { status: 200 }));
     await expect(syncNow()).rejects.toThrow(/沒有同步伺服器/);
+  });
+});
+
+describe('同步 API 金鑰與設定', () => {
+  // 每台裝置有自己的 localStorage
+  const storages = new Map<string, ReturnType<typeof memoryStorage>>();
+  const on = (name: string, d: ResearchDB) => {
+    if (!storages.has(name)) {
+      storages.set(name, memoryStorage());
+      vi.stubGlobal('localStorage', storages.get(name));
+      setSyncSettings({ url: '', token: KEY, enabled: true });
+    }
+    vi.stubGlobal('localStorage', storages.get(name));
+    useDatabase(d);
+  };
+  beforeEach(() => storages.clear());
+
+  it('A 填的 Gemini 與 Grabit 金鑰，B 貼上同步金鑰後自動帶入；B 改了 A 也收到', async () => {
+    const A = await device('A');
+    const B = await device('B');
+    on('A', A);
+    setAISettings({ ...getAISettings(), gemini: { apiKey: 'AIza-test', model: 'gemini-2.5-flash', rpm: 8 } });
+    setActiveProvider('gemini');
+    setGrabitSettings({ url: 'https://grabit.example.dev', token: 'gbt_abc', folder: '' });
+    await syncNow();
+
+    on('B', B);
+    expect(getAISettings().gemini.apiKey).toBe('');
+    await syncNow();
+    expect(getAISettings().gemini.apiKey).toBe('AIza-test');
+    expect(getActiveProvider().id).toBe('gemini');
+    expect(getGrabitSettings().token).toBe('gbt_abc');
+    // 套用雲端設定不會被當成本機修改再傳回去
+    const again = await syncNow();
+    expect(again.pushed).toBe(0);
+
+    setAISettings({ ...getAISettings(), gemini: { ...getAISettings().gemini, model: 'gemini-2.5-pro' } });
+    await syncNow();
+    on('A', A);
+    await syncNow();
+    expect(getAISettings().gemini.model).toBe('gemini-2.5-pro');
+  });
+
+  it('改功能前就填好的金鑰，第一次同步也會上傳；沒填金鑰的新裝置不會蓋掉雲端', async () => {
+    const A = await device('A');
+    const B = await device('B');
+    on('A', A);
+    localStorage.setItem('rc.ai', JSON.stringify({ gemini: { apiKey: 'AIza-old' } })); // 直接寫入，模擬舊版存的
+    await syncNow();
+    on('B', B);
+    await syncNow();
+    expect(getAISettings().gemini.apiKey).toBe('AIza-old');
+  });
+
+  it('關掉「一併同步」時不上傳也不套用', async () => {
+    const A = await device('A');
+    const B = await device('B');
+    on('A', A);
+    setSyncSettings({ url: '', token: KEY, enabled: true, prefs: false });
+    setAISettings({ ...getAISettings(), gemini: { apiKey: 'AIza-private', model: 'm', rpm: 8 } });
+    await syncNow();
+    on('B', B);
+    await syncNow();
+    expect(getAISettings().gemini.apiKey).toBe('');
   });
 });
 

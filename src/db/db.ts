@@ -41,6 +41,10 @@ let onLocalChange: () => void = () => {};
 export function setLocalChangeListener(fn: () => void) {
   onLocalChange = fn;
 }
+/** 資料庫以外的本機修改（例如設定）也要觸發同步 */
+export function notifyLocalChange() {
+  onLocalChange();
+}
 
 /** 單調遞增的修改時間（同一毫秒內多次修改也能分先後） */
 let lastMt = 0;

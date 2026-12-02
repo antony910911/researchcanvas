@@ -71,6 +71,10 @@ export default function SyncSettings() {
           <input type="text" value={s.url} onChange={(e) => save({ url: e.target.value.trim() })} placeholder="https://researchcanvas.xxx.workers.dev" autoComplete="off" />
         </label>
       </div>
+      <label className="row small" style={{ gap: 8 }}>
+        <input type="checkbox" checked={s.prefs !== false} onChange={(e) => save({ prefs: e.target.checked })} />
+        一併同步 API 金鑰與設定（Gemini、Ollama、NCBI、Grabit、目前使用的 AI），換裝置只要貼同步金鑰
+      </label>
       <div className="row" style={{ gap: 6 }}>
         <button className="btn small" onClick={() => { save({ token: generateSyncKey(), enabled: false }); setShowKey(true); setTest(null); }}>
           產生新金鑰（第一台裝置）
@@ -88,7 +92,7 @@ export default function SyncSettings() {
           <li>其他裝置：貼上同一把金鑰 → 連線測試 → 勾選開啟</li>
         </ol>
         金鑰等同密碼，拿到的人可以讀寫你的研究資料；請用 AirDrop 或密碼管理工具傳到其他裝置，不要貼在公開的地方。
-        AI 金鑰與這些設定不會被同步，每台裝置各自設定。
+        勾選「一併同步 API 金鑰與設定」時，金鑰會存在你自己的 Cloudflare D1（只有拿得到同步金鑰的人讀得到），其他裝置同步後自動帶入；外觀與字型仍是每台裝置各自設定。
       </div>
     </div>
   );

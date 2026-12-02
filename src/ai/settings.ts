@@ -1,4 +1,5 @@
-// AI 模型設定（存在這台裝置的瀏覽器）。
+// AI 模型設定（存在這台裝置的瀏覽器；開啟同步時會一併同步）。
+import { touchPrefs } from '../sync/prefsClock';
 export interface AISettings {
   gemini: { apiKey: string; model: string; rpm: number };
   ollama: { baseUrl: string; model: string };
@@ -25,4 +26,5 @@ export function setAISettings(s: AISettings) {
   } catch {
     /* ignore */
   }
+  touchPrefs();
 }

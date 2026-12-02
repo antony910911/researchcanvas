@@ -146,6 +146,29 @@ describe('一鍵開啟同步（不用到 Cloudflare 設祕密變數）', () => {
 });
 
 describe('跨裝置同步', () => {
+  it('第二台裝置原本就有自己的專案：開同步後兩邊的專案都保留、合在一起', async () => {
+    const work = await device('work');
+    const home = await device('home');
+    useDatabase(work);
+    const pw = await createProject('公司做的');
+    await createQuestion(pw.id, '公司的問題', 0, 0);
+    await syncNow();
+
+    // 家裡的電腦還沒開同步就先做了專案
+    useDatabase(home);
+    setSyncSettings({ url: '', token: '', enabled: false });
+    const ph = await createProject('家裡做的');
+    await createQuestion(ph.id, '家裡的問題', 0, 0);
+    setSyncSettings({ url: '', token: KEY, enabled: true });
+    await syncNow();
+    expect((await home.projects.toArray()).map((p) => p.name).sort()).toEqual(['公司做的', '家裡做的']);
+    expect(await home.questions.count()).toBe(2);
+
+    useDatabase(work);
+    await syncNow();
+    expect((await work.projects.toArray()).map((p) => p.name).sort()).toEqual(['公司做的', '家裡做的']);
+  });
+
   it('A 建立 → B 收到；B 修改 → A 收到；刪除會同步', async () => {
     const A = await device('A');
     const B = await device('B');

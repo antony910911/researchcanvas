@@ -2,7 +2,7 @@
 // 衝突以最後修改時間（_mt）為準；刪除以墓碑同步。
 import { db, markRemote, SYNC_TABLES, type SyncTable } from '../db/db';
 import { apiBase, getSyncSettings, type SyncSettings } from './settings';
-import { applyRemotePrefs, PREFS_ID, PREFS_TABLE, prefsMt, prefsSnapshot, type PrefsSnapshot } from './prefs';
+import { applyRemotePrefs, hasSecrets, PREFS_ID, PREFS_TABLE, prefsMt, prefsSnapshot, type PrefsSnapshot } from './prefs';
 
 export const PUSH_BATCH = 40;
 /** 上傳游標往前重疊的時間，避免漏掉跨越游標時間點才提交的交易 */
@@ -69,16 +69,21 @@ export async function serverStatus(s = getSyncSettings()) {
 }
 
 /** 收集上次上傳後的本機修改 */
-async function localChanges(since: number, withPrefs: boolean): Promise<{ recs: Remote[]; stoneKeys: string[] }> {
+async function localChanges(since: number, withPrefs: boolean, withSecrets: boolean): Promise<{ recs: Remote[]; stoneKeys: string[] }> {
   const recs: Remote[] = [];
   if (withPrefs) {
     // 設定：改過才上傳；第一次同步時，有填金鑰就上傳（時間設很舊，雲端若有較新的會保留雲端的）
-    const snap = prefsSnapshot();
-    const hasAny = !!(snap.ai.gemini.apiKey || snap.sources.ncbiApiKey || snap.grabit.token);
+    const full = prefsSnapshot(true);
+    const snap = withSecrets ? full : prefsSnapshot(false);
+    const hasAny = !!(full.ai.gemini.apiKey || full.sources.ncbiApiKey || full.grabit.token);
     const mt = prefsMt();
     const first = !(await getKV('sync.prefsPushed', false));
+    // 不同步金鑰、但雲端可能還留著舊版上傳的金鑰：用一份沒有金鑰的設定蓋掉一次
+    const scrub = !withSecrets && !(await getKV('sync.secretsScrubbed', false));
     // 已經上傳過或從雲端套用的版本不再上傳
-    if ((mt > (await getKV('sync.prefsMt', 0)) && mt > 0) || (first && hasAny)) recs.push({ t: PREFS_TABLE, id: PREFS_ID, mt: mt || 1, del: false, data: snap as unknown as Record<string, unknown> });
+    // 時間只比這台的設定新一點：別台裝置改過的較新設定仍以雲端為準，不會被蓋掉
+    if (scrub) recs.push({ t: PREFS_TABLE, id: PREFS_ID, mt: mt + 1, del: false, data: snap as unknown as Record<string, unknown> });
+    else if ((mt > (await getKV('sync.prefsMt', 0)) && mt > 0) || (first && hasAny)) recs.push({ t: PREFS_TABLE, id: PREFS_ID, mt: mt || 1, del: false, data: snap as unknown as Record<string, unknown> });
   }
   for (const t of SYNC_TABLES) {
     const rows = (await db.table(t).where('_mt').above(since).toArray()) as (Record<string, unknown> & { id: string; _mt: number })[];
@@ -93,10 +98,12 @@ async function localChanges(since: number, withPrefs: boolean): Promise<{ recs: 
 }
 
 /** 套用雲端變更：本機較新的不覆蓋 */
-async function applyRemote(recs: Remote[], withPrefs: boolean): Promise<number> {
+async function applyRemote(recs: Remote[], withPrefs: boolean, withSecrets: boolean): Promise<number> {
   let prefsApplied = 0;
   for (const r of recs) {
     if (r.t === PREFS_TABLE && r.id === PREFS_ID && withPrefs && !r.del) {
+      // 雲端這份設定帶著金鑰，但這台設定成不同步金鑰：下次上傳時清掉
+      if (!withSecrets && hasSecrets(r.data as Partial<PrefsSnapshot> | null)) await setKV('sync.secretsScrubbed', false);
       if (applyRemotePrefs(r.data as Partial<PrefsSnapshot> | null, r.mt)) {
         prefsApplied++;
         await setKV('sync.prefsMt', r.mt);
@@ -156,13 +163,15 @@ async function doSync(s: SyncSettings): Promise<SyncReport> {
     await setKV('sync.pullSeq', 0);
     await setKV('sync.prefsPushed', false);
     await setKV('sync.prefsMt', 0);
+    await setKV('sync.secretsScrubbed', false);
   }
   const withPrefs = s.prefs !== false;
+  const withSecrets = withPrefs && s.secrets === true;
 
   // 1. 上傳
   const t0 = Date.now();
   const lastPush = await getKV('sync.lastPush', 0);
-  const { recs, stoneKeys } = await localChanges(lastPush ? lastPush - OVERLAP_MS : 0, withPrefs);
+  const { recs, stoneKeys } = await localChanges(lastPush ? lastPush - OVERLAP_MS : 0, withPrefs, withSecrets);
   for (let i = 0; i < recs.length; i += PUSH_BATCH) {
     await api(s, '/api/sync/push', { method: 'POST', body: JSON.stringify({ records: recs.slice(i, i + PUSH_BATCH) }) });
   }
@@ -172,6 +181,7 @@ async function doSync(s: SyncSettings): Promise<SyncReport> {
     await setKV('sync.prefsPushed', true);
     const p = recs.find((r) => r.t === PREFS_TABLE);
     if (p) await setKV('sync.prefsMt', p.mt);
+    await setKV('sync.secretsScrubbed', !withSecrets);
   }
 
   // 2. 下載
@@ -179,7 +189,7 @@ async function doSync(s: SyncSettings): Promise<SyncReport> {
   let pulled = 0;
   for (;;) {
     const page = await api<{ records: Remote[]; next: number; more: boolean }>(s, `/api/sync/pull?since=${since}`);
-    pulled += await applyRemote(page.records, withPrefs);
+    pulled += await applyRemote(page.records, withPrefs, withSecrets);
     since = page.next;
     await setKV('sync.pullSeq', since);
     if (!page.more) break;

@@ -187,6 +187,8 @@ export interface Claim {
   relation: 'supports' | 'refutes' | 'context';
   /** 由證據閘門決定，模型輸出不可直接設定 */
   status: 'ok' | 'insufficient_evidence' | 'needs_check';
+  /** 結論裡出現、但引用的原文段落裡找不到的數字（數值核對，L4） */
+  unmatchedNumbers?: string[];
 }
 
 export interface Evidence {
@@ -223,6 +225,12 @@ export interface Answer {
   model: string;
   isMock: boolean;
   retrievalQuery: string[];
+  /** 回答當時的問題文字：之後問題改過就標成需要重新查核 */
+  questionText?: string;
+  /** 回答當時文獻池裡的段落數：之後補上全文（段落變多）就標成需要重新查核 */
+  chunkCount?: number;
+  /** 回答時交給 AI 看的段落 id 與文字雜湊 */
+  passages?: { chunkId: ID; textHash: string }[];
   claims: Claim[];
   evidence: Evidence[];
   measurements: Measurement[];

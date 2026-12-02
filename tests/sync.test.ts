@@ -277,11 +277,11 @@ describe('跨裝置同步', () => {
 describe('同步 API 金鑰與設定', () => {
   // 每台裝置有自己的 localStorage
   const storages = new Map<string, ReturnType<typeof memoryStorage>>();
-  const on = (name: string, d: ResearchDB) => {
+  const on = (name: string, d: ResearchDB, secrets = true) => {
     if (!storages.has(name)) {
       storages.set(name, memoryStorage());
       vi.stubGlobal('localStorage', storages.get(name));
-      setSyncSettings({ url: '', token: KEY, enabled: true });
+      setSyncSettings({ url: '', token: KEY, enabled: true, secrets });
     }
     vi.stubGlobal('localStorage', storages.get(name));
     useDatabase(d);
@@ -323,6 +323,38 @@ describe('同步 API 金鑰與設定', () => {
     on('B', B);
     await syncNow();
     expect(getAISettings().gemini.apiKey).toBe('AIza-old');
+  });
+
+  it('預設不同步金鑰：設定照樣同步，金鑰不上傳，也不會清掉對方自己填的金鑰', async () => {
+    const A = await device('A');
+    const B = await device('B');
+    on('B', B, false);
+    setAISettings({ ...getAISettings(), gemini: { apiKey: 'AIza-B', model: 'gemini-2.5-flash', rpm: 8 } });
+    on('A', A, false);
+    setAISettings({ ...getAISettings(), gemini: { apiKey: 'AIza-A', model: 'gemini-2.5-pro', rpm: 8 } });
+    setGrabitSettings({ url: 'https://grabit.example.dev', token: 'gbt_A', folder: '' });
+    await syncNow();
+    on('B', B);
+    await syncNow();
+    expect(getAISettings().gemini.model).toBe('gemini-2.5-pro');
+    expect(getAISettings().gemini.apiKey).toBe('AIza-B');
+    expect(getGrabitSettings().url).toBe('https://grabit.example.dev');
+    expect(getGrabitSettings().token).toBe('');
+  });
+
+  it('之前同步過金鑰、現在關掉：雲端的金鑰會被清掉，新裝置拿不到', async () => {
+    const A = await device('A');
+    const C = await device('C');
+    on('A', A, true);
+    setAISettings({ ...getAISettings(), gemini: { apiKey: 'AIza-old', model: 'gemini-2.5-flash', rpm: 8 } });
+    await syncNow();
+    setSyncSettings({ ...getSyncSettings(), secrets: false });
+    await syncNow();
+    expect(getAISettings().gemini.apiKey).toBe('AIza-old'); // 自己的不受影響
+    on('C', C, true);
+    await syncNow();
+    expect(getAISettings().gemini.apiKey).toBe('');
+    expect(getAISettings().gemini.model).toBe('gemini-2.5-flash');
   });
 
   it('關掉「一併同步」時不上傳也不套用', async () => {

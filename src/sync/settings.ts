@@ -5,8 +5,10 @@ export interface SyncSettings {
   /** 同步金鑰（與 Cloudflare 上的 SYNC_TOKENS 相同） */
   token: string;
   enabled: boolean;
-  /** 一併同步 API 金鑰與 AI／文獻資料庫／Grabit 設定（預設開） */
+  /** 一併同步 AI／文獻資料庫／Grabit 設定（預設開） */
   prefs?: boolean;
+  /** 設定裡的 API 金鑰也一起同步（預設關：雲端存的是明文） */
+  secrets?: boolean;
 }
 
 const KEY = 'rc.sync';

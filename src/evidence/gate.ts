@@ -21,6 +21,24 @@ export interface GateResult {
   measurements: Measurement[];
 }
 
+/** 文字裡的數字（去掉千分位逗號；忽略黏在英文字母後面的，例如 CO2、H2S） */
+export function numbersIn(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.normalize('NFKC').matchAll(/(?<![A-Za-z\d.])\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![A-Za-z\d.,])\d+(?:\.\d+)?/g)) {
+    const n = Number(m[0].replace(/,/g, ''));
+    if (Number.isFinite(n)) out.push(String(n));
+  }
+  return out;
+}
+
+/** 結論裡的數字是否都出現在它引用的原文段落裡；回傳找不到的數字 */
+export function unmatchedNumbers(claim: string, sources: string[]): string[] {
+  const have = new Set(sources.flatMap(numbersIn));
+  // 只有 1 位數的整數（例如「3 種方法」「第 2 組」）太常見，不核對
+  const want = numbersIn(claim).filter((n) => n.length > 1 || n.includes('.'));
+  return [...new Set(want.filter((n) => !have.has(n)))];
+}
+
 export function applyEvidenceGate(out: AnswerOutput, ctx: GateContext): GateResult {
   const evidence: Evidence[] = out.evidence.map((e) => {
     const id = uid();
@@ -57,7 +75,11 @@ export function applyEvidenceGate(out: AnswerOutput, ctx: GateContext): GateResu
     if (verified.length === 0) status = 'insufficient_evidence';
     else if (verified.length < ev.length || refs.length < c.evidenceRefs.length) status = 'needs_check';
     else status = 'ok';
+    // 數值核對：數字要出現在引用的段落原文裡（不只是引文那一句，整段都算）
+    const missing = verified.length ? unmatchedNumbers(c.text, verified.map((e) => ctx.poolChunks.get(e.chunkId)?.text ?? e.quote)) : [];
+    if (missing.length && status === 'ok') status = 'needs_check';
     return {
+      ...(missing.length ? { unmatchedNumbers: missing } : {}),
       id: uid(),
       text: c.text,
       // 沒有任何已驗證證據的「事實」或「作者解釋」，降級為 AI 推論

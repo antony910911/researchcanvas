@@ -121,6 +121,11 @@ function AnswerView({ answer }: { answer: Answer }) {
                     ))}
                   </div>
                   <div>{c.text}</div>
+                  {c.unmatchedNumbers?.length ? (
+                    <div className="small" style={{ color: 'var(--warn)', marginTop: 4 }} title="結論裡的數字要能在引用的原文段落裡找到">
+                      數字核對：原文段落裡找不到 {c.unmatchedNumbers.join('、')}，請對照原文確認
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

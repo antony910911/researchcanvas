@@ -100,14 +100,18 @@ export default function SyncSettings() {
         <ol style={{ margin: '4px 0' }}>
           <li>第一台裝置：按「在這台裝置開啟同步」。</li>
           <li>按「複製連結給其他裝置」，用 AirDrop、LINE 傳給自己。</li>
-          <li>在另一台裝置打開那個連結，就會自動開啟同步並下載所有專案、文獻、白板，以及 API 金鑰。</li>
+          <li>在另一台裝置打開那個連結，就會自動開啟同步並下載所有專案、文獻、白板與設定（API 金鑰預設不同步，要在每台裝置各填一次）。</li>
         </ol>
         之後兩台都會自動同步（開啟時、每分鐘、修改後幾秒），離線照常使用。兩台改到同一張便利貼時，以最後修改的為準。
         連結裡的金鑰等同密碼，拿到的人可以讀寫你的研究資料，不要貼在公開的地方。
       </div>
       <label className="row small" style={{ gap: 8 }}>
         <input type="checkbox" checked={s.prefs !== false} onChange={(e) => save({ prefs: e.target.checked })} />
-        一併同步 API 金鑰與設定（Gemini、Ollama、NCBI、OpenAlex、Grabit、目前使用的 AI）
+        一併同步設定（AI 模型、Ollama、資料庫、Grabit 網址、目前使用的 AI）
+      </label>
+      <label className="row small" style={{ gap: 8 }} title="金鑰會以明文存在你的 Cloudflare D1。不勾的話，每台裝置要各自填一次金鑰">
+        <input type="checkbox" checked={s.secrets === true} disabled={s.prefs === false} onChange={(e) => save({ secrets: e.target.checked })} />
+        連 API 金鑰也同步（Gemini、NCBI、OpenAlex、EPO、Grabit；雲端存的是明文，預設不同步）
       </label>
       <details>
         <summary className="small">進階：手動貼金鑰、自訂伺服器</summary>

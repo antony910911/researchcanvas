@@ -42,3 +42,31 @@ describe('池內二次檢索', () => {
     expect(rankChunks([ch('x', 'Protein folding in yeast.')], ['anaerobic digestion'], [])).toEqual([]);
   });
 });
+
+import type { Answer } from '../src/domain/types';
+import { numbersIn, unmatchedNumbers } from '../src/evidence/gate';
+import { staleReasons } from '../src/evidence/staleness';
+
+describe('數值核對', () => {
+  it('抓得到小數、百分比、千分位，忽略 CO2 這種化學式', () => {
+    expect(numbersIn('Methane rose 50% to 1,250 mL (CO2 fell by 3.5 g/L)')).toEqual(['50', '1250', '3.5']);
+  });
+  it('結論的數字原文沒有就列出來；一位數整數不核對', () => {
+    const src = ['Activated carbon increased methane yield by 23% compared with control (p = 0.12).'];
+    expect(unmatchedNumbers('添加活性碳使甲烷產量提高 50%', src)).toEqual(['50']);
+    expect(unmatchedNumbers('甲烷產量提高 23%，比較了 3 組', src)).toEqual([]);
+  });
+});
+
+describe('答案需要重新查核', () => {
+  const a = { poolVersion: 2, questionText: '活性碳如何影響甲烷產量？', chunkCount: 40 } as Answer;
+  it('沒有變動時不標', () => expect(staleReasons(a, '活性碳如何影響甲烷產量？', 2, 40)).toEqual([]));
+  it('問題改過、文獻池換版、段落變多都會標', () => {
+    const r = staleReasons(a, '活性碳如何影響氨氮抑制？', 3, 55);
+    expect(r).toHaveLength(3);
+    expect(r.join()).toMatch(/問題改過/);
+  });
+  it('舊答案沒有記錄問題文字時只看文獻池版本', () => {
+    expect(staleReasons({ poolVersion: 2 } as Answer, '任何文字', 2, 99)).toEqual([]);
+  });
+});

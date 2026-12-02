@@ -17,6 +17,19 @@ import { exportProject, importProject, toMarkdown } from './db/exporter';
 import { createProject, deleteProject } from './db/repo';
 import { createDemoProject } from './mock/seed';
 import { classifyAll } from './services/questionService';
+import { startAutoSync, useSyncState, type SyncState } from './sync/auto';
+
+const hhmm = (t: number | null) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+function syncLabel(s: SyncState): { text: string; cls: string; title: string } | null {
+  switch (s.kind) {
+    case 'off': return null;
+    case 'syncing': return { text: '☁ 同步中…', cls: '', title: '正在與雲端同步' };
+    case 'pending': return { text: '☁ 待同步', cls: '', title: '有本機修改，幾秒後自動上傳' };
+    case 'idle': return { text: `☁ 已同步 ${hhmm(s.at)}`, cls: 'ok', title: '資料已與雲端同步' };
+    case 'offline': return { text: '☁ 離線', cls: 'warn', title: '目前離線；修改會先存在本機，連線後自動同步' };
+    case 'error': return { text: '☁ 同步失敗', cls: 'bad', title: s.message };
+  }
+}
 
 const PROJECT_KEY = 'rc.project';
 const readKey = () => {
@@ -39,6 +52,9 @@ function Workspace() {
   const [ftProgress, setFtProgress] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const provider = getActiveProvider();
+  const sync = syncLabel(useSyncState());
+
+  useEffect(() => startAutoSync(), []);
 
   useEffect(() => {
     try { if (projectId) localStorage.setItem(PROJECT_KEY, projectId); } catch { /* ignore */ }
@@ -172,7 +188,12 @@ function Workspace() {
           if (f) doImport(f);
           e.target.value = '';
         }} />
-        <button className="btn ghost" onClick={() => setSettingsOpen(true)} title="切換 AI 模型與文獻資料庫設定">
+        {sync && (
+          <button className={'badge ' + sync.cls} style={{ border: 0, cursor: 'pointer' }} title={sync.title} onClick={() => setSettingsOpen(true)}>
+            {sync.text}
+          </button>
+        )}
+        <button className="btn ghost" onClick={() => setSettingsOpen(true)} title="AI 模型、跨裝置同步與文獻資料庫設定">
           設定<span className={'badge' + (provider.isMock ? ' mock' : '')} style={{ marginLeft: 6 }}>{provider.isMock ? 'AI: MOCK' : `AI: ${provider.id === 'gemini' ? 'Gemini' : 'Ollama'}`}</span>
         </button>
         <button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>

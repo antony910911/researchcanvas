@@ -5,6 +5,7 @@ import { getActiveProvider, PROVIDERS, setActiveProvider } from '../ai/registry'
 import { getAISettings, setAISettings, type AISettings } from '../ai/settings';
 import type { HealthStatus, ProviderId } from '../ai/types';
 import { getSourceSettings, setSourceSettings } from '../sources/settings';
+import SyncSettings from './SyncSettings';
 import { Dialog } from './ui';
 
 const GEMINI_MODELS = [
@@ -193,6 +194,9 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
+        <h3 style={{ fontSize: 13, margin: '18px 0 6px' }}>跨裝置同步</h3>
+        <SyncSettings />
+
         <h3 style={{ fontSize: 13, margin: '18px 0 6px' }}>文獻資料庫</h3>
         <div className="small muted">
           PubMed 與 Europe PMC 皆免費、不需帳號。NCBI API key（免費申請）可把 PubMed 速率上限從每秒 3 次提高到 10 次；email 選填，只會送給 NCBI。
@@ -206,7 +210,7 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
           </label>
         </div>
         <div className="small muted" style={{ marginTop: 12 }}>
-          資料儲存：目前存在此瀏覽器的 IndexedDB（本機）。請定期「匯出 JSON」備份；跨裝置同步規劃於 M3。
+          資料儲存：存在此瀏覽器的 IndexedDB（本機）；開啟跨裝置同步後會同時存到你的 Cloudflare。仍建議定期「匯出 JSON」備份。
         </div>
       </div>
     </Dialog>

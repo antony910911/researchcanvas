@@ -21,7 +21,7 @@
 
 | 規格建議 | M0 採用 | 理由 |
 |---|---|---|
-| Next.js | **Vite + React + TypeScript** | 純靜態 PWA，可放 GitHub Pages / Cloudflare Pages 免費託管，無伺服器成本 |
+| Next.js | **Vite + React + TypeScript** | 純靜態 PWA＋一個 Cloudflare Worker（同步 API），全部在 Cloudflare 免費方案內 |
 | Supabase Postgres | **IndexedDB（Dexie）** + JSON 匯出 | 個人使用先不需帳號；schema 以 UUID + `ownerId` + `updatedAt` 設計，日後可直接映射到 Postgres |
 | React Flow | **React Flow（@xyflow/react, MIT）** | 與規格一致；支援觸控縮放、平移、拖拉、連線 |
 | Supabase Auth / RLS | 延至 M3 | 單機使用時沒有多帳號；開啟同步時才需要 |
@@ -123,3 +123,24 @@ interface LiteratureSource {
 - 付費模型（日後）：API key 存在金鑰代理端，不進瀏覽器。
 - 每次 AI 呼叫記錄於 `modelRuns`（任務、模型、token 數、成功與否，不記錄正文）。
 - 匯出檔為使用者自行保管的 JSON；匯入時以 schema 版本檢查。
+
+## 6. 部署與同步（M3）
+
+```
+瀏覽器（iPad / Mac / Windows）                     Cloudflare（使用者自己的帳號，免費方案）
+┌───────────────────────────────┐   HTTPS   ┌──────────────────────────────────────────┐
+│ App（PWA）                     │ ───────▶ │ Worker「researchcanvas」                   │
+│ IndexedDB（主要資料，離線可用）  │           │  /api/sync/*  → 驗證同步金鑰 → D1          │
+│ Dexie hooks：_mt、墓碑          │ ◀─────── │  其他路徑     → 靜態檔（App 本體）          │
+│ sync/engine：上傳→下載          │           ├──────────────────────────────────────────┤
+└───────────────────────────────┘           │ D1「researchcanvas」：records 表            │
+                                            │ Worker「researchcanvas-docs」：說明書網站   │
+                                            └──────────────────────────────────────────┘
+```
+
+- `records(seq, user, tbl, id, mt, del, data)`：每筆本機資料一列；`seq` 為伺服器變更序號（下載游標），`(user, tbl, id)` 唯一。
+- 上傳：`mt` 較新才寫入（`INSERT OR REPLACE … WHERE NOT EXISTS (… mt >= ?)`），每次最多 40 筆（D1 免費層每次呼叫的查詢數限制）。
+- 下載：`seq > 游標`，每頁 300 筆；本機 `_mt` 較新或有較新墓碑時不覆蓋。
+- 套用雲端資料的交易會標記為 remote，hooks 不會把它記成本機修改。
+- 上傳游標往前重疊 5 秒，避免漏掉跨越游標才提交的交易；重複上傳的舊資料會被伺服器略過。
+- 驗證：`Authorization: Bearer <同步金鑰>`，與 Worker 祕密變數 `SYNC_TOKENS`（`名稱:金鑰`，逗號分隔）比對 SHA-256；名稱用來區隔資料。

@@ -1,0 +1,25 @@
+# Research Canvas：App（靜態檔）＋同步 API，部署在同一個 Cloudflare Worker
+name = "researchcanvas"
+main = "worker/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "researchcanvas"
+# 部署時由 scripts/cf-prepare.mjs 自動填入（找不到就建立），不需手動修改
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "worker/migrations"
+
+[vars]
+# 允許本機開發的網頁呼叫雲端同步 API
+ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:4173"
+
+# 自訂網域（有需要時取消註解，網域需已在 Cloudflare）：
+# routes = [{ pattern = "rc.example.com", custom_domain = true }]

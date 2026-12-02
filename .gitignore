@@ -4,3 +4,6 @@ dev-dist
 *.local
 .DS_Store
 *.tsbuildinfo
+.wrangler
+.dev.vars
+docs-site/dist

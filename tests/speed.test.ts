@@ -1,3 +1,4 @@
+import './setup-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { combinedSource, europePmcSource, lastSearchNote, pubmedSource } from '../src/sources';
 import { MIN_INTERVAL, request } from '../src/sources/http';
@@ -56,5 +57,21 @@ describe('搜尋速度', () => {
     const r = await combinedSource.search(q);
     expect(r).toHaveLength(1);
     expect(lastSearchNote).toMatch(/PubMed 這次沒有回應/);
+  });
+});
+
+describe('大量篇數', () => {
+  it('PubMed 超過 200 篇時分批取書目', async () => {
+    const { fetchPubmedByIds } = await import('../src/sources/pubmed');
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => {
+      urls.push(u);
+      return new Response('<PubmedArticleSet></PubmedArticleSet>');
+    }));
+    const ids = Array.from({ length: 450 }, (_, i) => String(i + 1));
+    await fetchPubmedByIds(ids);
+    expect(urls).toHaveLength(3);
+    expect(urls[2]).toContain('id=401,');
+    vi.unstubAllGlobals();
   });
 });

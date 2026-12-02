@@ -16,6 +16,8 @@ export interface Project extends Base {
   currentPoolVersion: number;
   /** 鎖定後，新增文獻會建立新的池版本 */
   poolLocked: boolean;
+  /** 專案所在的資料夾（只用來分類顯示） */
+  folder?: string;
   /** 研究主題便利貼在白板上的位置與寬度（使用者拖過才有） */
   topicX?: number;
   topicY?: number;

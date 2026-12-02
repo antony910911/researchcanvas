@@ -87,7 +87,7 @@ export const geminiProvider: AIProvider = {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: p.system }] },
             contents: [{ role: 'user', parts: [{ text: p.user }] }],
-            generationConfig: { temperature: 0.2, responseMimeType: 'application/json' },
+            generationConfig: { temperature: 0, seed: 7, responseMimeType: 'application/json' },
           }),
         },
         { timeoutMs: 90000, retries: 2, retryDelay },

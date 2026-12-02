@@ -9,12 +9,12 @@ import PoolPanel from './components/PoolPanel';
 import SettingsDialog from './components/SettingsDialog';
 import TopicDialog from './components/TopicDialog';
 import ImportDialog from './components/ImportDialog';
+import ProjectsDialog from './components/ProjectsDialog';
 import { download, ToastProvider, useToast } from './components/ui';
 import { PaperViewerProvider } from './components/PaperViewer';
 import { fetchFullTextForPool } from './services/fulltextService';
 import { db } from './db/db';
 import { exportProject, importProject, toMarkdown } from './db/exporter';
-import { createProject, deleteProject } from './db/repo';
 import { undoable } from './db/history';
 import { createDemoProject } from './mock/seed';
 import { classifyAll } from './services/questionService';
@@ -49,6 +49,8 @@ function Workspace() {
   const [topicOpen, setTopicOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  /** 專案管理視窗：false＝關閉；'list'＝列表；其他字串＝打開並直接改這個專案的名稱 */
+  const [projectsOpen, setProjectsOpen] = useState<false | 'list' | string>(false);
   const [busy, setBusy] = useState(false);
   const [ftProgress, setFtProgress] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -76,12 +78,11 @@ function Workspace() {
     if (id && isNarrow()) setRightOpen(true);
   };
 
-  const newProject = async () => {
-    const name = window.prompt('專案名稱', '新研究專案');
-    if (!name) return;
-    const p = await createProject(name.trim());
-    setProjectId(p.id);
-    setTopicOpen(true);
+  const openProject = (id: string) => {
+    setProjectId(id);
+    setProjectsOpen(false);
+    // 新專案還沒有主題時，直接打開「主題與檢索」
+    db.projects.get(id).then((p) => p && !p.topic && setTopicOpen(true));
   };
 
   const demo = async () => {
@@ -89,6 +90,7 @@ function Workspace() {
     try {
       const p = await createDemoProject();
       setProjectId(p.id);
+      setProjectsOpen(false);
       toast('已建立 MOCK 示範專案（所有文獻與 AI 輸出皆為模擬）');
     } finally {
       setBusy(false);
@@ -143,12 +145,6 @@ function Workspace() {
     }
   };
 
-  const removeProject = async () => {
-    if (!project) return;
-    if (!window.confirm(`確定刪除專案「${project.name}」？此動作無法復原（建議先匯出 JSON）。`)) return;
-    await deleteProject(project.id);
-  };
-
   const mainCls = ['main', leftOpen ? '' : 'left-closed', rightOpen ? '' : 'right-closed'].join(' ');
 
   return (
@@ -169,37 +165,40 @@ function Workspace() {
           </span>
           <span className="brand-text">Research Canvas</span>
         </span>
+        <button className="btn proj-switch" onClick={() => setProjectsOpen('list')} title="切換、新增、改名或整理專案">
+          <span className="proj-switch-name">{project ? project.name : '選擇或新增專案'}</span>
+          {project?.folder && <span className="proj-switch-folder">📁 {project.folder}</span>}
+          <span aria-hidden="true">▾</span>
+        </button>
         <div className="tb-scroll">
-        <select
-          value={projectId ?? ''}
-          onChange={(e) => setProjectId(e.target.value || null)}
-          aria-label="選擇專案"
-        >
-          {!projects?.length && <option value="">（尚無專案）</option>}
-          {projects?.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
-        <button className="btn" onClick={newProject} title="新增專案">＋ 專案</button>
-        <button className="btn" onClick={() => setTopicOpen(true)} disabled={!project}>主題與檢索</button>
-        <button className="btn" onClick={() => setImportOpen(true)} disabled={!project} title="把 ChatGPT 對話拆成便利貼，並核實其中引用的文獻">
-          匯入 ChatGPT
-        </button>
-        <button className="btn" onClick={classify} disabled={!project || busy} title="縱觀整個白板，歸納每張便利貼的研究目的">
-          歸納目的
-        </button>
+          <button className="btn" onClick={() => setTopicOpen(true)} disabled={!project} title="寫研究主題、搜尋 PubMed／Europe PMC，把文獻加入文獻池">🔍 主題與檢索</button>
+          <button className="btn" onClick={() => setImportOpen(true)} disabled={!project} title="把 ChatGPT 對話拆成便利貼，並核實其中引用的文獻">💬 匯入 ChatGPT</button>
+          <button className="btn" onClick={classify} disabled={!project || busy} title="縱觀整個白板，歸納每張便利貼的研究目的">🏷 歸納目的</button>
         </div>
         <span className="spacer" />
         <details className="menu" onClick={(e) => (e.target as HTMLElement).closest('button') && (e.currentTarget.open = false)}>
-          <summary className="btn ghost">📁 檔案</summary>
+          <summary className="btn ghost" title="專案、匯出與匯入">☰ 選單</summary>
           <div className="menu-pop">
-            <button className="btn ghost only-narrow" onClick={() => setTopicOpen(true)} disabled={!project}>主題與檢索</button>
-            <button className="btn ghost only-narrow" onClick={() => setImportOpen(true)} disabled={!project}>匯入 ChatGPT</button>
-            <button className="btn ghost only-narrow" onClick={classify} disabled={!project || busy}>歸納目的</button>
-            <hr className="only-narrow" />
-            <button className="btn ghost" onClick={() => doExport('md')} disabled={!project}>匯出 Markdown 報告</button>
-            <button className="btn ghost" onClick={() => doExport('json')} disabled={!project}>匯出 JSON 備份</button>
-            <button className="btn ghost" onClick={() => fileRef.current?.click()}>從 JSON 匯入專案…</button>
+            <div className="menu-group only-narrow">
+              <div className="menu-title">白板</div>
+              <button className="btn ghost" onClick={() => setTopicOpen(true)} disabled={!project}>🔍 主題與檢索</button>
+              <button className="btn ghost" onClick={() => setImportOpen(true)} disabled={!project}>💬 匯入 ChatGPT</button>
+              <button className="btn ghost" onClick={classify} disabled={!project || busy}>🏷 歸納目的</button>
+            </div>
+            <div className="menu-group">
+              <div className="menu-title">專案</div>
+              <button className="btn ghost" onClick={() => setProjectsOpen('list')}>📂 所有專案…</button>
+              <button className="btn ghost" onClick={() => project && setProjectsOpen(project.id)} disabled={!project}>✎ 重新命名／移到資料夾</button>
+            </div>
+            <div className="menu-group">
+              <div className="menu-title">匯出</div>
+              <button className="btn ghost" onClick={() => doExport('md')} disabled={!project}>📝 Markdown 報告</button>
+              <button className="btn ghost" onClick={() => doExport('json')} disabled={!project}>💾 JSON 備份</button>
+            </div>
+            <div className="menu-group">
+              <div className="menu-title">匯入</div>
+              <button className="btn ghost" onClick={() => fileRef.current?.click()}>📥 從 JSON 匯入專案…</button>
+            </div>
           </div>
         </details>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => {
@@ -222,7 +221,7 @@ function Workspace() {
         {leftOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setLeftOpen(false)} />}
         <aside className="panel left">
           {project ? (
-            <PoolPanel project={project} onSelectNote={selectQuestion} onOpenTopic={() => setTopicOpen(true)} onDeleteProject={removeProject} onFetchFullText={() => fetchFullTexts()} ftProgress={ftProgress} />
+            <PoolPanel project={project} onSelectNote={selectQuestion} onOpenTopic={() => setTopicOpen(true)} onFetchFullText={() => fetchFullTexts()} ftProgress={ftProgress} />
           ) : (
             <div className="section muted">尚未選擇專案</div>
           )}
@@ -240,7 +239,7 @@ function Workspace() {
                   以研究問題為單位：先建立文獻池，再在白板上用便利貼提問，每個答案都連回原文證據。
                 </p>
                 <div className="row">
-                  <button className="btn primary" onClick={newProject}>建立新專案</button>
+                  <button className="btn primary" onClick={() => setProjectsOpen('list')}>建立新專案</button>
                   <button className="btn" onClick={demo} disabled={busy}>載入 MOCK 示範專案</button>
                 </div>
               </div>
@@ -260,6 +259,10 @@ function Workspace() {
 
       {topicOpen && project && (
         <TopicDialog project={project} onClose={() => setTopicOpen(false)} onAdded={(ids) => fetchFullTexts(ids)} />
+      )}
+      {projectsOpen && (
+        <ProjectsDialog currentId={projectId} onOpen={openProject} onClose={() => setProjectsOpen(false)} onDemo={demo}
+          focusRename={projectsOpen !== 'list' ? projectsOpen : null} />
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {importOpen && project && (

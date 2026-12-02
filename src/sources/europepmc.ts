@@ -2,6 +2,7 @@
 // https://europepmc.org/RestfulWebService
 import type { Chunk, SearchFilters, Section } from '../domain/types';
 import { getJson, getText, HttpError, type FetchOptions } from './http';
+import { searchTotals } from './stats';
 import { sectionFromTitle } from './sections';
 import type { LiteratureSource, SearchQuery, SourceResult } from './types';
 import { child, children, clean, parseXml, stripTags, textOf } from './xml';
@@ -71,8 +72,8 @@ export function recordToResult(r: EpmcRecord, rank: number): SourceResult {
 
 export async function searchEpmc(query: string, limit = 25, opts?: FetchOptions): Promise<EpmcRecord[]> {
   const p = new URLSearchParams({ query, format: 'json', resultType: 'core', pageSize: String(limit) });
-  const res = await getJson<{ resultList: { result: EpmcRecord[] }; errMsg?: string }>(`${BASE}/search?${p}`, opts);
-  return res.resultList?.result ?? [];
+  const res = await getJson<{ resultList: { result: EpmcRecord[] }; hitCount?: number; errMsg?: string }>(`${BASE}/search?${p}`, opts);
+  return Object.assign(res.resultList?.result ?? [], { hitCount: res.hitCount ?? null });
 }
 
 export const europePmcSource: LiteratureSource = {
@@ -81,7 +82,8 @@ export const europePmcSource: LiteratureSource = {
   isMock: false,
   available: true,
   async search(q: SearchQuery): Promise<SourceResult[]> {
-    const records = await searchEpmc(buildEpmcQuery(q.booleanQuery, q.filters), q.limit ?? 25);
+    const records = await searchEpmc(buildEpmcQuery(q.booleanQuery, q.filters), Math.min(q.limit ?? 25, 1000));
+    searchTotals.europepmc = (records as EpmcRecord[] & { hitCount: number | null }).hitCount;
     return records.map(recordToResult);
   },
 };

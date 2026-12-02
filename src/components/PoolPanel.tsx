@@ -60,8 +60,8 @@ function useUsedIn(projectId: string) {
   }, [projectId]);
 }
 
-export default function PoolPanel({ project, onSelectNote, onOpenTopic, onDeleteProject, onFetchFullText, ftProgress }: {
-  project: Project; onSelectNote: (id: string) => void; onOpenTopic: () => void; onDeleteProject: () => void; onFetchFullText: () => void; ftProgress: string | null;
+export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchFullText, ftProgress }: {
+  project: Project; onSelectNote: (id: string) => void; onOpenTopic: () => void; onFetchFullText: () => void; ftProgress: string | null;
 }) {
   const toast = useToast();
   const v = project.currentPoolVersion;
@@ -157,10 +157,6 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onDelete
             <div className="muted">→ {r.resultPaperIds.length} 篇結果</div>
           </div>
         ))}
-      </div>
-
-      <div className="section">
-        <button className="btn small danger" onClick={onDeleteProject}>刪除此專案</button>
       </div>
     </>
   );

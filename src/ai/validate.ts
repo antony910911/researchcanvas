@@ -1,7 +1,7 @@
 // 結構化輸出驗證：模型回傳格式不合法時拋錯（不靜默修補、不切換服務）
 import type { ClaimKind, Purpose } from '../domain/types';
 import { REVIEWER_IDS, type ReviewerId } from '../domain/reviewers';
-import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, FollowUpOutput, JudgeOutput, ProposeOutput, ReviewItem, ReviewOutput } from './types';
+import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, FollowUpOutput, JudgeOutput, ProposeOutput, ReviewItem, ReviewOutput, JudgeClaimsOutput, SupportVerdict } from './types';
 
 class SchemaError extends Error {
   constructor(msg: string) {
@@ -105,6 +105,21 @@ export function validateAnswer(v: unknown): AnswerOutput {
     limitations: looseStrArr(v.limitations),
     gaps: looseStrArr(v.gaps),
   };
+}
+
+export function validateJudgeClaims(v: unknown): JudgeClaimsOutput {
+  if (!isObj(v)) throw new SchemaError('必須是物件');
+  const list = Array.isArray(v.judgements) ? v.judgements : Array.isArray(v) ? v : null;
+  if (!list) throw new SchemaError('judgements 必須是陣列');
+  const out: JudgeClaimsOutput['judgements'] = [];
+  for (const j of list) {
+    if (!isObj(j)) continue;
+    const index = typeof j.index === 'number' ? j.index : Number(j.index);
+    const verdict = String(j.verdict ?? '').toLowerCase();
+    if (!Number.isInteger(index) || !['supports', 'partial', 'contradicts', 'unrelated'].includes(verdict)) continue;
+    out.push({ index, verdict: verdict as SupportVerdict, rationale: typeof j.rationale === 'string' ? j.rationale.trim() : '' });
+  }
+  return { judgements: out };
 }
 
 export function validateJudge(v: unknown): JudgeOutput {

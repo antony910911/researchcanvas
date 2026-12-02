@@ -4,6 +4,8 @@ export interface AISettings {
   /** semantic：回答問題時一併用 Gemini 語意向量找段落（預設開） */
   gemini: { apiKey: string; model: string; rpm: number; semantic?: boolean };
   ollama: { baseUrl: string; model: string };
+  /** 回答後再請 AI 判斷每個結論是否被引用的原文支持（每次回答多一次呼叫；預設開） */
+  checkSupport?: boolean;
 }
 
 const KEY = 'rc.ai';
@@ -15,7 +17,7 @@ export const DEFAULT_AI: AISettings = {
 export function getAISettings(): AISettings {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { gemini: { ...DEFAULT_AI.gemini, ...s.gemini }, ollama: { ...DEFAULT_AI.ollama, ...s.ollama } };
+    return { gemini: { ...DEFAULT_AI.gemini, ...s.gemini }, ollama: { ...DEFAULT_AI.ollama, ...s.ollama }, checkSupport: s.checkSupport !== false };
   } catch {
     return DEFAULT_AI;
   }

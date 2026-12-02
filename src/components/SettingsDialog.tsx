@@ -101,6 +101,10 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
           AI 負責拆關鍵字、歸納目的、在文獻池內回答，以及判斷原文是否支持 ChatGPT 的主張。
           不論用哪個模型，引文都必須逐字存在於原文（證據閘門），文獻資訊一律取自資料庫。
         </div>
+        <label className="row small" style={{ gap: 8, margin: '6px 0' }} title="引文存在不代表它支持結論：回答後再請 AI 逐一判斷每個結論是否被引用的原文支持（數值、條件、因果、統計顯著性）">
+          <input type="checkbox" checked={ai.checkSupport !== false} onChange={(e) => saveAi({ ...ai, checkSupport: e.target.checked })} />
+          回答後檢查「原文是否真的支持結論」（每次回答多 1 次 AI 呼叫）
+        </label>
 
         {/* Gemini */}
         <div style={box} className="stack">

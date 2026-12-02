@@ -5,7 +5,9 @@ import { poolChunks, saveAnswer, updateQuestion } from '../db/repo';
 import type { Answer, ID, PurposeTag } from '../domain/types';
 import { LOCAL_OWNER, uid } from '../domain/types';
 import { applyEvidenceGate } from '../evidence/gate';
+import { getAISettings } from '../ai/settings';
 import { retrievePassages } from '../evidence/hybrid';
+import { checkClaimSupport } from '../evidence/support';
 import { runAI } from './ai';
 
 /** 回答一個問題時給 AI 看幾段原文 */
@@ -52,6 +54,14 @@ export async function analyzeQuestion(provider: AIProvider, questionId: ID): Pro
     papers: new Map(papers.map((p) => [p.id, p])),
   });
 
+  // 支持度判斷（L3）：只在真實模型、而且設定沒有關掉時做
+  let supportCheck: Answer['supportCheck'] = null;
+  if (!provider.isMock && getAISettings().checkSupport !== false) {
+    const s = await checkClaimSupport(provider, q.projectId, gated.claims, gated.evidence, new Map(chunks.map((c) => [c.id, c])));
+    gated.claims = s.claims;
+    supportCheck = s.supportCheck;
+  }
+
   const answer: Answer = {
     id: uid(),
     ownerId: LOCAL_OWNER,
@@ -64,6 +74,7 @@ export async function analyzeQuestion(provider: AIProvider, questionId: ID): Pro
     questionText: q.text,
     retrievalMode: mode,
     retrievalNote: note,
+    supportCheck,
     chunkCount: chunks.length,
     passages: ranked.map((r) => ({ chunkId: r.chunk.id, textHash: r.chunk.textHash })),
     ...gated,

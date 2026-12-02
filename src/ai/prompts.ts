@@ -1,6 +1,6 @@
 // 各任務的提示詞。所有任務都要求只輸出 JSON，並由 validate.ts 驗證；證據引文再由證據閘門逐字比對。
 import { PURPOSES } from '../domain/purposes';
-import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, FollowUpInput, JudgeInput, ProposeInput, ReviewInput } from './types';
+import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, FollowUpInput, JudgeInput, ProposeInput, ReviewInput, JudgeClaimsInput } from './types';
 
 export interface Prompt {
   system: string;
@@ -89,6 +89,28 @@ ${passagesBlock(j.passages)}
 - rationale：一到兩句繁體中文，具體指出一致或不一致之處
 
 輸出格式：{"verdict": "supports"|"partial"|"contradicts"|"unrelated", "chunkId": "..."|null, "quote": "..."|null, "rationale": "..."}`,
+      };
+    }
+    case 'judge_claims': {
+      const j = input as JudgeClaimsInput;
+      const blocks = j.claims
+        .map((c) => `【結論 ${c.index}】${c.text}\n${c.passages.map((p, i) => `  [原文 ${i + 1}] ${p.text}`).join('\n')}`)
+        .join('\n\n');
+      return {
+        system: COMMON,
+        user: `逐一判斷每個結論是否被「它自己引用的原文」支持。結論多為中文，原文多為英文。只能依據列出的原文，不可用你自己的知識補充。
+
+${blocks}
+
+判斷標準：
+- "supports"：原文明確陳述了結論的內容；結論裡的數值、單位、實驗條件、因果方向都要與原文一致
+- "partial"：原文只支持一部分，或數值、條件、範圍、因果、統計顯著性有出入（例如原文說無顯著差異，結論卻說有提升）
+- "contradicts"：原文與結論相反
+- "unrelated"：原文沒有談到結論的內容
+- rationale：一到兩句繁體中文，具體指出一致或不一致的地方（例如數值不同、原文沒有做統計檢定）
+
+每個結論都要回答，index 與上面的編號相同。
+輸出格式：{"judgements": [{"index": 0, "verdict": "supports"|"partial"|"contradicts"|"unrelated", "rationale": "..."}]}`,
       };
     }
     case 'propose_questions': {

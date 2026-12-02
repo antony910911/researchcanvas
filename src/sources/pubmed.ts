@@ -4,6 +4,7 @@ import type { SearchFilters } from '../domain/types';
 import { getJson, getText, type FetchOptions } from './http';
 import { getSourceSettings } from './settings';
 import type { LiteratureSource, SearchQuery, SourceResult } from './types';
+import { searchTotals } from './stats';
 import { child, children, clean, parseXml, textOf } from './xml';
 
 const BASE = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
@@ -80,10 +81,15 @@ export function parsePubmedXml(xml: string): SourceResult[] {
   return out;
 }
 
+/** 一次最多取 200 篇（網址長度與 NCBI 建議），多的分批 */
 export async function fetchPubmedByIds(pmids: string[], opts?: FetchOptions): Promise<SourceResult[]> {
-  if (!pmids.length) return [];
-  const xml = await getText(`${BASE}/efetch.fcgi?db=pubmed&retmode=xml&id=${pmids.join(',')}&${commonParams()}`, opts);
-  return parsePubmedXml(xml);
+  const out: SourceResult[] = [];
+  for (let i = 0; i < pmids.length; i += 200) {
+    const batch = pmids.slice(i, i + 200);
+    const xml = await getText(`${BASE}/efetch.fcgi?db=pubmed&retmode=xml&id=${batch.join(',')}&${commonParams()}`, opts);
+    out.push(...parsePubmedXml(xml));
+  }
+  return out;
 }
 
 export const pubmedSource: LiteratureSource = {
@@ -103,6 +109,7 @@ export const pubmedSource: LiteratureSource = {
       `${BASE}/esearch.fcgi?${p}&${commonParams()}`,
     );
     if (res.esearchresult.ERROR) throw new Error('PubMed 查詢錯誤：' + res.esearchresult.ERROR);
+    searchTotals.pubmed = Number(res.esearchresult.count) || 0;
     const ids = res.esearchresult.idlist;
     const results = await fetchPubmedByIds(ids);
     // efetch 不保證順序：依 esearch 的相關性排序

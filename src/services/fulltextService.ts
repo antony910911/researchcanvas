@@ -63,7 +63,9 @@ export async function fetchFullTextForPaper(paperId: ID): Promise<FullTextReport
   return done('full_text', note, chunks.length);
 }
 
-/** 為文獻池中尚未取得全文的真實文獻逐篇取全文（依序執行以遵守速率限制） */
+const FULLTEXT_CONCURRENCY = 4;
+
+/** 為文獻池中尚未取得全文的真實文獻取全文（同時 4 篇；背景執行，不必等它完成就能繼續用白板） */
 export async function fetchFullTextForPool(
   projectId: ID,
   version: number,
@@ -74,15 +76,23 @@ export async function fetchFullTextForPool(
   const papers = (await db.papers.bulkGet(ids)).filter(
     (p): p is Paper => !!p && !p.isMock && p.fullTextStatus !== 'full_text' && !p.fullTextCheckedAt,
   );
+  // 同時處理 4 篇：每篇大多時間在等 Europe PMC 回應；送出間隔仍由 http.ts 依主機限速
   const reports: FullTextReport[] = [];
-  for (const [i, p] of papers.entries()) {
-    onProgress?.(i, papers.length);
-    try {
-      reports.push(await fetchFullTextForPaper(p.id));
-    } catch (e) {
-      reports.push({ paperId: p.id, status: p.fullTextStatus, added: 0, note: (e as Error).message });
+  let next = 0;
+  let done = 0;
+  onProgress?.(0, papers.length);
+  const worker = async () => {
+    while (next < papers.length) {
+      const p = papers[next++];
+      try {
+        reports.push(await fetchFullTextForPaper(p.id));
+      } catch (e) {
+        reports.push({ paperId: p.id, status: p.fullTextStatus, added: 0, note: (e as Error).message });
+      }
+      onProgress?.(++done, papers.length);
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(FULLTEXT_CONCURRENCY, papers.length) }, worker));
   onProgress?.(papers.length, papers.length);
   return reports;
 }

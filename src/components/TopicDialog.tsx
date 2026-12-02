@@ -26,6 +26,7 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
   const [filters, setFilters] = useState<SearchFilters>({ yearFrom: null, yearTo: null, studyTypes: [], include: '', exclude: '' });
   const [sourceId, setSourceId] = useState('pubmed+europepmc');
   const [limit, setLimit] = useState(25);
+  const [totalsText, setTotalsText] = useState('');
   const [results, setResults] = useState<Paper[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,12 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
     if (!kw) return;
     setBusy(true);
     try {
-      const { paperIds } = await runSearch(source, project.id, text, kw, filters, limit);
+      const t0 = Date.now();
+      const { paperIds, note, totals } = await runSearch(source, project.id, text, kw, filters, limit);
+      const secs = ((Date.now() - t0) / 1000).toFixed(1);
+      const tot = [totals.pubmed !== null && `PubMed 共 ${totals.pubmed.toLocaleString()} 篇符合`, totals.europepmc !== null && `Europe PMC 共 ${totals.europepmc.toLocaleString()} 篇`].filter(Boolean).join('、');
+      setTotalsText(tot ? `${tot}；依相關性各取前 ${limit} 篇，合併去重後 ${paperIds.length} 篇` : '');
+      toast(`取回 ${paperIds.length} 篇（${secs} 秒）${note ? '。' + note : ''}`);
       const papers = (await db.papers.bulkGet(paperIds)).filter((p): p is Paper => !!p);
       setResults(papers);
       setPicked(new Set(papers.map((p) => p.id)));
@@ -154,9 +160,9 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
               <label className="field"><span>排除詞（逗號分隔）</span>
                 <input type="text" value={filters.exclude} onChange={(e) => setFilters({ ...filters, exclude: e.target.value })} />
               </label>
-              <label className="field"><span>最多筆數</span>
+              <label className="field" title="每個資料庫依相關性取前幾篇。數量越多，搜尋、取全文和之後的 AI 比對都越久"><span>每個資料庫最多取幾篇</span>
                 <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
-                  {[10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
+                  {[10, 25, 50, 100, 200, 500, 1000].map((n) => <option key={n} value={n}>{n}{n >= 200 ? '（較慢）' : ''}</option>)}
                 </select>
               </label>
               <label className="field"><span>資料庫</span>
@@ -175,6 +181,7 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
 
       {results && (
         <div>
+          {totalsText && <div className="howto" style={{ marginBottom: 8 }}>{totalsText}。想要更多可以回上一步調高「每個資料庫最多取幾篇」。</div>}
           <div className="small muted" style={{ marginBottom: 6 }}>點標題可展開摘要。請先篩掉不相關的文獻再選入文獻池。</div>
           {results.length === 0 && <div className="muted">沒有結果。試著減少概念或放寬篩選。</div>}
           {results.map((p) => (

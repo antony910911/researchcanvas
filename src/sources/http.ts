@@ -21,16 +21,20 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * 依主機限速：只控制「送出的間隔」，不等上一個請求回來。
+ * 這樣同一個主機可以同時有幾個請求在跑（例如同時下載多篇全文），又不會超過每秒次數上限。
+ */
 async function throttled<T>(host: string, fn: () => Promise<T>): Promise<T> {
   const prev = queues.get(host) ?? Promise.resolve();
-  const run = prev.catch(() => {}).then(async () => {
+  const slot = prev.then(async () => {
     const wait = (lastCall.get(host) ?? 0) + (MIN_INTERVAL[host] ?? 0) - Date.now();
     if (wait > 0) await sleep(wait);
     lastCall.set(host, Date.now());
-    return fn();
   });
-  queues.set(host, run);
-  return run;
+  queues.set(host, slot);
+  await slot;
+  return fn();
 }
 
 export interface FetchOptions {

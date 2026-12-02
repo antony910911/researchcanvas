@@ -59,6 +59,9 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* 整頁固定為視窗高度：開關選單、面板內容變長都不會讓頁面跟著變長 */
+html, body { overflow: hidden; }
+@supports (height: 100dvh) { html, body, #root { height: 100dvh; } }
 body {
   font-family: var(--font);
   font-size: calc(14px * var(--fs));
@@ -71,14 +74,14 @@ body {
 button, input, textarea, select { font: inherit; color: inherit; }
 
 /* ---------- layout ---------- */
-.app { display: grid; grid-template-rows: auto auto 1fr; height: 100%; }
+.app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100%; overflow: hidden; }
 .mock-banner {
   background: #2a1f3d; color: var(--mock); font-size: calc(12px * var(--fs)); padding: 5px 16px;
   text-align: center;
 }
 .topbar {
   display: flex; align-items: center; gap: 8px; padding: 8px 14px;
-  background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: nowrap; min-width: 0;
   padding-top: max(8px, env(safe-area-inset-top));
 }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: 0.01em; margin-right: 4px; white-space: nowrap; font-size: calc(16px * var(--fs)); }
@@ -87,7 +90,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .brand-text { color: var(--text); }
 .topbar .spacer { flex: 1; }
 .topbar select { width: auto; max-width: 260px; border-radius: 10px; padding: 0 12px; font-weight: 700; background: var(--sunken); border-color: var(--border-strong); color: var(--text); }
-.main { display: grid; grid-template-columns: var(--left, 300px) 1fr var(--right, 380px); min-height: 0; }
+.main { display: grid; grid-template-columns: var(--left, 300px) minmax(0, 1fr) var(--right, 380px); grid-template-rows: minmax(0, 1fr); min-height: 0; }
 .main.left-closed { --left: 0px; }
 .main.right-closed { --right: 0px; }
 .panel { background: var(--surface); min-height: 0; overflow: auto; }
@@ -95,13 +98,18 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .panel.right { border-left: 1px solid var(--border); }
 .main.left-closed .panel.left, .main.right-closed .panel.right { display: none; }
 .canvas-wrap { position: relative; min-width: 0; min-height: 0; }
+/* 固定每一欄的位置：收起文獻池時，白板與證據面板不會往左遞補 */
+.panel.left { grid-column: 1; grid-row: 1; }
+.canvas-wrap { grid-column: 2; grid-row: 1; }
+.panel.right { grid-column: 3; grid-row: 1; }
 
 @media (max-width: 1100px) {
   .main { --right: 340px; --left: 260px; }
 }
 /* iPad 直向 / 窄螢幕：側欄改為抽屜 */
 @media (max-width: 900px) {
-  .main { grid-template-columns: 1fr; }
+  .main { grid-template-columns: minmax(0, 1fr); }
+  .canvas-wrap { grid-column: 1; }
   .panel.left, .panel.right {
     position: fixed; top: 0; bottom: 0; z-index: 20; width: min(380px, 92vw); box-shadow: var(--shadow-lg);
     padding-top: env(safe-area-inset-top);
@@ -360,3 +368,43 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .note-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .note-chip:hover { background: var(--border-strong); }
 .progress-line { font-size: calc(12px * var(--fs)); color: var(--text-2); }
+
+/* 頂列固定一行：中間的按鈕放不下時可以左右滑，不會換行把白板往下擠 */
+.tb-scroll { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+.tb-scroll::-webkit-scrollbar { display: none; }
+.tb-scroll > * { flex: none; }
+.tb-scroll > .btn:not(.ghost) { border-color: transparent; background: var(--sunken); }
+.tb-scroll > .btn:not(.ghost):hover { background: var(--border-strong); }
+.topbar > * { flex: none; }
+.topbar > .tb-scroll { flex: 0 1 auto; }
+.topbar > .spacer { flex: 1 1 0; min-width: 4px; }
+.sync-badge { min-width: 104px; justify-content: center; font-variant-numeric: tabular-nums; }
+/* 頂列選單：分組 */
+.menu-pop { min-width: 230px; gap: 0; padding: 6px; }
+.menu-group { display: flex; flex-direction: column; gap: 1px; padding: 4px 0; }
+.menu-group + .menu-group { border-top: 1px solid var(--border); }
+.menu-title { font-size: calc(11px * var(--fs)); font-weight: 800; letter-spacing: 0.06em; color: var(--text-3); padding: 4px 12px 2px; }
+.menu-pop .btn { min-height: 32px; font-weight: 600; }
+.menu-group.only-narrow { display: none; }
+@media (max-width: 1100px) { .menu-group.only-narrow { display: flex; } }
+
+/* 頂列的專案切換鈕 */
+.proj-switch { max-width: 300px; background: var(--sunken); border-color: var(--border-strong); gap: 8px; }
+.proj-switch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
+.proj-switch-folder { font-size: calc(11px * var(--fs)); color: var(--text-3); font-weight: 600; white-space: nowrap; }
+@media (max-width: 1300px) { .proj-switch-folder { display: none; } }
+@media (max-width: 1100px) { .proj-switch { max-width: 190px; } }
+
+/* 專案管理 */
+.proj-new { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+.proj-new .lbl, .proj-group h4 { font-size: calc(12px * var(--fs)); font-weight: 800; color: var(--text-2); margin: 0 0 8px; }
+.proj-group { margin-top: 16px; }
+.proj-row { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: var(--radius-sm); border: 1px solid transparent; }
+.proj-row:hover { background: var(--surface-2); border-color: var(--border); }
+.proj-row.current { border-color: var(--accent); background: var(--accent-soft); }
+.proj-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: none; border: 0; padding: 4px 6px; cursor: pointer; color: inherit; }
+.proj-name { font-weight: 800; display: flex; align-items: center; }
+.proj-topic, .proj-meta { font-size: calc(12px * var(--fs)); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.proj-meta { color: var(--text-3); }
+.proj-actions { display: flex; gap: 2px; flex: none; }
+@media (max-width: 560px) { .proj-row { flex-wrap: wrap; } .proj-new .row { flex-wrap: wrap !important; } }

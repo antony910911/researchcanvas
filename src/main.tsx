@@ -7,7 +7,18 @@ import App from './App';
 import { applySourceSettings } from './sources/settings';
 import { applyLook } from './look/look';
 
-registerSW({ immediate: true });
+// 有新版本時自動更新（autoUpdate 會在新版裝好後重新載入頁面）。
+// 開著不關的分頁也要定期檢查，否則要關掉重開才拿得到新版。
+registerSW({
+  immediate: true,
+  onRegisteredSW(_url, reg) {
+    if (!reg) return;
+    const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+    setInterval(check, 30 * 60 * 1000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check());
+  },
+});
 applySourceSettings();
 applyLook();
 

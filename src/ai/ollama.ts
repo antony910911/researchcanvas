@@ -84,7 +84,7 @@ export const ollamaProvider: AIProvider = {
             model,
             stream: false,
             format: 'json',
-            options: { temperature: 0.2 },
+            options: { temperature: 0 },
             messages: [
               { role: 'system', content: p.system },
               { role: 'user', content: p.user },

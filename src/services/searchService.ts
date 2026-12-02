@@ -3,6 +3,8 @@ import { validateKeywords } from '../ai/validate';
 import type { ID, SearchFilters } from '../domain/types';
 import { saveSearchRun, upsertSourceResults } from '../db/repo';
 import type { LiteratureSource, SourceResult } from '../sources/types';
+import { lastSearchNote } from '../sources';
+import { resetSearchTotals, searchTotals } from '../sources/stats';
 import { runAI } from './ai';
 
 export async function suggestQuery(provider: AIProvider, projectId: ID, text: string) {
@@ -20,8 +22,9 @@ export async function runSearch(
   kw: ExtractKeywordsOutput,
   filters: SearchFilters,
   limit = 25,
-): Promise<{ results: SourceResult[]; paperIds: ID[] }> {
+): Promise<{ results: SourceResult[]; paperIds: ID[]; note: string | null; totals: typeof searchTotals }> {
   const terms = [...kw.concepts, ...kw.synonyms];
+  resetSearchTotals();
   const results = await source.search({ booleanQuery: kw.booleanQuery, terms, filters, limit });
   const paperIds = await upsertSourceResults(results);
   await saveSearchRun({
@@ -35,5 +38,5 @@ export async function runSearch(
     ranAt: Date.now(),
     isMock: source.isMock,
   });
-  return { results, paperIds };
+  return { results, paperIds, note: source.id === 'pubmed+europepmc' ? lastSearchNote : null, totals: { ...searchTotals } };
 }

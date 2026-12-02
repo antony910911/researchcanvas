@@ -104,6 +104,8 @@ function AnswerView({ answer }: { answer: Answer }) {
         extra={<>{answer.isMock && <MockBadge title="Mock provider 產生，非真實模型" />}<span className="badge">池 v{answer.poolVersion}</span></>}>
         <div className="small muted" style={{ marginBottom: 6 }}>
           {answer.provider}/{answer.model} · {new Date(answer.createdAt).toLocaleString()}
+          {answer.retrievalMode && <> · 找段落：{answer.retrievalMode === 'hybrid' ? '關鍵字＋語意' : '關鍵字'}</>}
+          {answer.retrievalNote && <div>{answer.retrievalNote}</div>}
         </div>
         {groups.map((g) => {
           const list = answer.claims.filter((c) => c.kind === g);

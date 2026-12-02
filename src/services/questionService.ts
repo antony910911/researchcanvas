@@ -5,7 +5,7 @@ import { poolChunks, saveAnswer, updateQuestion } from '../db/repo';
 import type { Answer, ID, PurposeTag } from '../domain/types';
 import { LOCAL_OWNER, uid } from '../domain/types';
 import { applyEvidenceGate } from '../evidence/gate';
-import { rankChunks } from '../evidence/retrieval';
+import { retrievePassages } from '../evidence/hybrid';
 import { runAI } from './ai';
 
 /** 回答一個問題時給 AI 看幾段原文 */
@@ -34,7 +34,7 @@ export async function analyzeQuestion(provider: AIProvider, questionId: ID): Pro
 
   const { chunks, papers } = await poolChunks(q.projectId, version);
   const purposes = q.purposes.map((p) => p.purpose);
-  const ranked = rankChunks(chunks, terms, purposes, ANSWER_PASSAGES);
+  const { ranked, mode, note } = await retrievePassages(chunks, terms, purposes, q.text, ANSWER_PASSAGES);
 
   const res = await runAI<AnswerOutput>(provider, q.projectId, {
     task: 'answer_question',
@@ -62,6 +62,8 @@ export async function analyzeQuestion(provider: AIProvider, questionId: ID): Pro
     isMock: res.isMock,
     retrievalQuery: terms,
     questionText: q.text,
+    retrievalMode: mode,
+    retrievalNote: note,
     chunkCount: chunks.length,
     passages: ranked.map((r) => ({ chunkId: r.chunk.id, textHash: r.chunk.textHash })),
     ...gated,

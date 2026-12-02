@@ -225,6 +225,9 @@ export interface Answer {
   model: string;
   isMock: boolean;
   retrievalQuery: string[];
+  /** 找段落的方式：只用關鍵字，或關鍵字 + 語意向量 */
+  retrievalMode?: 'keyword' | 'hybrid';
+  retrievalNote?: string | null;
   /** 回答當時的問題文字：之後問題改過就標成需要重新查核 */
   questionText?: string;
   /** 回答當時文獻池裡的段落數：之後補上全文（段落變多）就標成需要重新查核 */

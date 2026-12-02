@@ -1,7 +1,8 @@
 // AI 模型設定（存在這台裝置的瀏覽器；開啟同步時會一併同步）。
 import { touchPrefs } from '../sync/prefsClock';
 export interface AISettings {
-  gemini: { apiKey: string; model: string; rpm: number };
+  /** semantic：回答問題時一併用 Gemini 語意向量找段落（預設開） */
+  gemini: { apiKey: string; model: string; rpm: number; semantic?: boolean };
   ollama: { baseUrl: string; model: string };
 }
 

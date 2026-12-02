@@ -135,6 +135,10 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
               <input type="number" min={1} max={60} value={ai.gemini.rpm} onChange={(e) => gemini({ rpm: Math.max(1, Number(e.target.value) || 1) })} />
             </label>
           </div>
+          <label className="row small" style={{ gap: 8, marginTop: 6 }} title="把段落轉成語意向量，找出用字不同但意思相近的證據。每段只算一次並存在這台裝置；額度和回答問題分開計算">
+            <input type="checkbox" checked={ai.gemini.semantic !== false} onChange={(e) => gemini({ semantic: e.target.checked })} />
+            回答問題時也用語意檢索（Gemini embedding，免費；找不到相同字詞也能找到意思相近的段落）
+          </label>
           <div className="howto">
             <strong>如何取得免費金鑰（約 1 分鐘）</strong>
             <ol>

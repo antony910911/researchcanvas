@@ -42,12 +42,12 @@ M3 同步預定使用 Supabase 免費方案（或自架 PocketBase / Postgres）
 │ ai/           │ sources/              │ evidence/              │ db/                        │
 │ AIProvider    │ LiteratureSource      │ 證據安全閘門           │ Dexie schema、repo、        │
 │ - mock (M0)   │ - mock (M0)           │ 段落檢索（M0: 詞彙）   │ 匯出 JSON / Markdown        │
-│ - claude (M2) │ - pubmed (M1)         │ 正規化比對             │                            │
-│ - openai (M2) │ - europepmc (M1)      │                        │                            │
+│ - claude (M2) │ - pubmed (M1 ✓)       │ 正規化比對             │                            │
+│ - openai (M2) │ - europepmc (M1 ✓)    │                        │                            │
 │ - gemini (M2) │ - openalex (V2)       │                        │                            │
 │ - ollama (M2) │                       │                        │                            │
 └───────────────┴───────────────────────┴────────────────────────┴────────────────────────────┘
-                 │ M1 起：PubMed E-utilities / Europe PMC REST（皆免費，遵守速率限制）
+                 │ M1：PubMed E-utilities / Europe PMC REST（皆免費、支援瀏覽器 CORS 直連，遵守速率限制）
                  │ M2 起：雲端模型 API 需經「金鑰代理」（Cloudflare Worker 免費層或本機服務），
                  │        瀏覽器不得持有 API key；Ollama 走本機。
 ```

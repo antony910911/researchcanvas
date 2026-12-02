@@ -5,26 +5,27 @@ import { db } from '../db/db';
 import { addToPool, updateProject } from '../db/repo';
 import type { Paper, Project, SearchFilters } from '../domain/types';
 import { runSearch, suggestQuery } from '../services/searchService';
-import { SOURCES } from '../sources/mockSource';
+import { SOURCES } from '../sources';
 import { PaperRow } from './PoolPanel';
 import { Dialog, MockBadge, useToast } from './ui';
 
 const STUDY_TYPES = [
-  { id: 'review', label: '綜述' },
-  { id: 'experimental', label: '實驗' },
-  { id: 'modeling', label: '建模' },
+  { id: 'review', label: '只看綜述', real: true },
+  { id: 'experimental', label: '實驗', real: false },
+  { id: 'modeling', label: '建模', real: false },
 ];
 
 const splitList = (s: string) => s.split(/[,，;；\n]+/).map((x) => x.trim()).filter(Boolean);
 
-export default function TopicDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+export default function TopicDialog({ project, onClose, onAdded }: { project: Project; onClose: () => void; onAdded?: (paperIds: string[]) => void }) {
   const toast = useToast();
   const provider = getActiveProvider();
   const [text, setText] = useState(project.topic);
   const [kw, setKw] = useState<ExtractKeywordsOutput | null>(null);
   const [kwMock, setKwMock] = useState(false);
   const [filters, setFilters] = useState<SearchFilters>({ yearFrom: null, yearTo: null, studyTypes: [], include: '', exclude: '' });
-  const [sourceId, setSourceId] = useState('mock');
+  const [sourceId, setSourceId] = useState('pubmed+europepmc');
+  const [limit, setLimit] = useState(25);
   const [results, setResults] = useState<Paper[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -50,7 +51,7 @@ export default function TopicDialog({ project, onClose }: { project: Project; on
     if (!kw) return;
     setBusy(true);
     try {
-      const { paperIds } = await runSearch(source, project.id, text, kw, filters);
+      const { paperIds } = await runSearch(source, project.id, text, kw, filters, limit);
       const papers = (await db.papers.bulkGet(paperIds)).filter((p): p is Paper => !!p);
       setResults(papers);
       setPicked(new Set(papers.map((p) => p.id)));
@@ -63,8 +64,9 @@ export default function TopicDialog({ project, onClose }: { project: Project; on
 
   const addSelected = async () => {
     const v = await addToPool(project.id, [...picked]);
-    toast(`已加入文獻池 v${v}（${picked.size} 篇）`);
+    toast(`已加入文獻池 v${v}（${picked.size} 篇）${source.isMock ? '' : '，正在取得開放全文…'}`);
     onClose();
+    if (!source.isMock) onAdded?.([...picked]);
   };
 
   const listField = (key: 'concepts' | 'synonyms' | 'mesh', label: string) => (
@@ -85,13 +87,18 @@ export default function TopicDialog({ project, onClose }: { project: Project; on
       footer={
         results ? (
           <>
-            <span className="small muted" style={{ marginRight: 'auto' }}>已選 {picked.size} / {results.length}</span>
+            <span className="small muted" style={{ marginRight: 'auto' }}>
+              已選 {picked.size} / {results.length}
+              <button className="btn ghost small" onClick={() => setPicked(picked.size === results.length ? new Set() : new Set(results.map((p) => p.id)))}>
+                {picked.size === results.length ? '全不選' : '全選'}
+              </button>
+            </span>
             <button className="btn" onClick={() => setResults(null)}>返回修改檢索式</button>
             <button className="btn primary" disabled={picked.size === 0} onClick={addSelected}>選入文獻池</button>
           </>
         ) : (
           <button className="btn primary" disabled={!kw || busy} onClick={search}>
-            搜尋{source.isMock ? '（MOCK 文獻庫）' : ''}
+            {busy ? '搜尋中…' : `搜尋${source.isMock ? '（MOCK 文獻庫）' : ''}`}
           </button>
         )
       }
@@ -113,6 +120,9 @@ export default function TopicDialog({ project, onClose }: { project: Project; on
                 <strong>2. 確認檢索範圍</strong>
                 {kwMock && <MockBadge title="由 Mock 規則產生" />}
               </div>
+              <div className="small muted">
+                檢索式會直接送到資料庫。目前關鍵字由 Mock 字典產生，中文詞若沒對應到會被略過，請檢查並補上英文關鍵字。
+              </div>
               {listField('concepts', '核心概念（英文）')}
               {listField('synonyms', '同義詞')}
               {listField('mesh', 'MeSH（適用時）')}
@@ -131,7 +141,7 @@ export default function TopicDialog({ project, onClose }: { project: Project; on
               <div className="field">
                 <span className="small muted">研究類型（不選 = 全部）</span>
                 <div className="row" style={{ marginTop: 4 }}>
-                  {STUDY_TYPES.map((t) => {
+                  {STUDY_TYPES.filter((t) => source.isMock || t.real).map((t) => {
                     const on = filters.studyTypes.includes(t.id);
                     return (
                       <button key={t.id} className={'chip' + (on ? ' on' : '')} onClick={() => setFilters({ ...filters, studyTypes: on ? filters.studyTypes.filter((x) => x !== t.id) : [...filters.studyTypes, t.id] })}>
@@ -144,11 +154,16 @@ export default function TopicDialog({ project, onClose }: { project: Project; on
               <label className="field"><span>排除詞（逗號分隔）</span>
                 <input type="text" value={filters.exclude} onChange={(e) => setFilters({ ...filters, exclude: e.target.value })} />
               </label>
+              <label className="field"><span>最多筆數</span>
+                <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
+                  {[10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
               <label className="field"><span>資料庫</span>
                 <select value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
                   {SOURCES.map((s) => (
                     <option key={s.id} value={s.id} disabled={!s.available}>
-                      {s.label}{s.available ? '' : '（M1 串接）'}
+                      {s.label}
                     </option>
                   ))}
                 </select>
@@ -160,6 +175,7 @@ export default function TopicDialog({ project, onClose }: { project: Project; on
 
       {results && (
         <div>
+          <div className="small muted" style={{ marginBottom: 6 }}>點標題可展開摘要。請先篩掉不相關的文獻再選入文獻池。</div>
           {results.length === 0 && <div className="muted">沒有結果。試著減少概念或放寬篩選。</div>}
           {results.map((p) => (
             <div key={p.id} className="result">

@@ -18,7 +18,7 @@ export interface Project extends Base {
   poolLocked: boolean;
 }
 
-export type SourceId = 'mock' | 'pubmed' | 'europepmc';
+export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'pubmed+europepmc' | 'pdf';
 
 export interface KeywordSet {
   concepts: string[];
@@ -58,6 +58,9 @@ export interface Paper extends Base {
   abstract: string;
   fullTextStatus: FullTextStatus;
   isMock: boolean;
+  /** 最近一次嘗試取得全文的時間與結果說明 */
+  fullTextCheckedAt?: number | null;
+  fullTextNote?: string | null;
 }
 
 export type Section =

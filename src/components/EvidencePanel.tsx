@@ -6,6 +6,7 @@ import { deleteQuestion, updateQuestion } from '../db/repo';
 import { PURPOSES } from '../domain/purposes';
 import type { Answer, Chunk, Claim, ClaimKind, Evidence, Paper, Purpose, Question, ReviewStatus } from '../domain/types';
 import { analyzeQuestion } from '../services/questionService';
+import { useOpenPaper } from './PaperViewer';
 import { MockBadge, useToast } from './ui';
 
 const KIND: Record<ClaimKind, { label: string; desc: string }> = {
@@ -42,6 +43,7 @@ function Highlighted({ text, start, end }: { text: string; start?: number; end?:
 
 function EvidenceCard({ e, index, chunk, paper, active, refEl }: { e: Evidence; index: number; chunk?: Chunk; paper?: Paper; active: boolean; refEl: (el: HTMLDivElement | null) => void }) {
   const ok = e.verification === 'verified_quote';
+  const openPaper = useOpenPaper();
   return (
     <div className={'ev' + (active ? ' active' : '')} ref={refEl}>
       <div className="row" style={{ gap: 4 }}>
@@ -51,6 +53,12 @@ function EvidenceCard({ e, index, chunk, paper, active, refEl }: { e: Evidence; 
         <span className="badge">{e.textScope === 'full_text' ? '全文' : '僅摘要'}</span>
         {e.page !== null && <span className="badge">p.{e.page}</span>}
         {paper?.isMock && <MockBadge title="虛構文獻" />}
+        {paper && (
+          <button className="btn ghost small" style={{ marginLeft: 'auto' }}
+            onClick={() => openPaper({ paperId: e.paperId, chunkId: e.chunkId, highlight: ok && e.quoteStart !== undefined ? { start: e.quoteStart, end: e.quoteEnd! } : undefined })}>
+            開啟原文
+          </button>
+        )}
       </div>
       <div style={{ marginTop: 4, fontWeight: 500 }}>{paper?.title ?? '（找不到文獻）'}</div>
       <div className="muted small">

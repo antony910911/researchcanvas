@@ -19,9 +19,10 @@ export async function runSearch(
   naturalLanguage: string,
   kw: ExtractKeywordsOutput,
   filters: SearchFilters,
+  limit = 25,
 ): Promise<{ results: SourceResult[]; paperIds: ID[] }> {
   const terms = [...kw.concepts, ...kw.synonyms];
-  const results = await source.search({ booleanQuery: kw.booleanQuery, terms, filters });
+  const results = await source.search({ booleanQuery: kw.booleanQuery, terms, filters, limit });
   const paperIds = await upsertSourceResults(results);
   await saveSearchRun({
     projectId,

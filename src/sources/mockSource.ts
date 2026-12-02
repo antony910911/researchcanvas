@@ -46,19 +46,3 @@ export const mockSource: LiteratureSource = {
     return results.slice(0, q.limit ?? 50);
   },
 };
-
-const notYet = (id: 'pubmed' | 'europepmc', label: string): LiteratureSource => ({
-  id,
-  label,
-  isMock: false,
-  available: false,
-  async search() {
-    throw new Error(`${label} 尚未串接（規劃於 M1）`);
-  },
-});
-
-export const SOURCES: LiteratureSource[] = [
-  mockSource,
-  notYet('pubmed', 'PubMed（NCBI E-utilities）'),
-  notYet('europepmc', 'Europe PMC'),
-];

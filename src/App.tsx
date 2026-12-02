@@ -9,6 +9,8 @@ import PoolPanel from './components/PoolPanel';
 import SettingsDialog from './components/SettingsDialog';
 import TopicDialog from './components/TopicDialog';
 import { download, ToastProvider, useToast } from './components/ui';
+import { PaperViewerProvider } from './components/PaperViewer';
+import { fetchFullTextForPool } from './services/fulltextService';
 import { db } from './db/db';
 import { exportProject, importProject, toMarkdown } from './db/exporter';
 import { createProject, deleteProject } from './db/repo';
@@ -32,6 +34,7 @@ function Workspace() {
   const [topicOpen, setTopicOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ftProgress, setFtProgress] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const provider = getActiveProvider();
 
@@ -105,6 +108,20 @@ function Workspace() {
     }
   };
 
+  /** 為文獻池中尚未有全文的真實文獻取得 Europe PMC 開放全文 */
+  const fetchFullTexts = async (onlyIds?: string[]) => {
+    if (!project || ftProgress) return;
+    try {
+      const reports = await fetchFullTextForPool(project.id, project.currentPoolVersion, (d, t) => setFtProgress(t ? `取得全文 ${d}/${t}` : null), onlyIds);
+      const got = reports.filter((r) => r.status === 'full_text').length;
+      if (reports.length) toast(`全文：${got} 篇取得開放全文，${reports.length - got} 篇維持摘要（無開放全文）`);
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setFtProgress(null);
+    }
+  };
+
   const removeProject = async () => {
     if (!project) return;
     if (!window.confirm(`確定刪除專案「${project.name}」？此動作無法復原（建議先匯出 JSON）。`)) return;
@@ -117,7 +134,7 @@ function Workspace() {
     <div className="app">
       {provider.isMock && (
         <div className="mock-banner">
-          MOCK 模式：AI 輸出由規則模擬、文獻來自虛構的 MOCK 文獻庫。尚未連接 PubMed／Europe PMC 或任何真實模型。
+          AI 為 MOCK 模式：關鍵字、回答與目的分類由規則模擬，尚未連接真實模型。文獻來源中 PubMed／Europe PMC 為真實資料，「MOCK 文獻庫」為虛構資料。
         </div>
       )}
       <div className="topbar">
@@ -156,7 +173,7 @@ function Workspace() {
         {leftOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setLeftOpen(false)} />}
         <aside className="panel left">
           {project ? (
-            <PoolPanel project={project} onOpenTopic={() => setTopicOpen(true)} onDeleteProject={removeProject} />
+            <PoolPanel project={project} onOpenTopic={() => setTopicOpen(true)} onDeleteProject={removeProject} onFetchFullText={() => fetchFullTexts()} ftProgress={ftProgress} />
           ) : (
             <div className="section muted">尚未選擇專案</div>
           )}
@@ -191,7 +208,9 @@ function Workspace() {
         </aside>
       </div>
 
-      {topicOpen && project && <TopicDialog project={project} onClose={() => setTopicOpen(false)} />}
+      {topicOpen && project && (
+        <TopicDialog project={project} onClose={() => setTopicOpen(false)} onAdded={(ids) => fetchFullTexts(ids)} />
+      )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </div>
   );
@@ -201,7 +220,9 @@ export default function App() {
   return (
     <ToastProvider>
       <ReactFlowProvider>
-        <Workspace />
+        <PaperViewerProvider>
+          <Workspace />
+        </PaperViewerProvider>
       </ReactFlowProvider>
     </ToastProvider>
   );

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { db } from '../db/db';
 import { poolPaperIds, removeFromPool, setPoolLocked } from '../db/repo';
 import type { FullTextStatus, Paper, Project } from '../domain/types';
+import { useOpenPaper } from './PaperViewer';
 import { MockBadge, useToast } from './ui';
 
 export const FULLTEXT_LABEL: Record<FullTextStatus, { text: string; cls: string }> = {
@@ -12,8 +13,11 @@ export const FULLTEXT_LABEL: Record<FullTextStatus, { text: string; cls: string 
   parse_failed: { text: '解析失敗', cls: 'bad' },
 };
 
-export function PaperRow({ paper, action }: { paper: Paper; action?: React.ReactNode }) {
+const SOURCE_LABEL: Record<string, string> = { pubmed: 'PubMed', europepmc: 'Europe PMC', mock: 'MOCK 庫', pdf: 'PDF' };
+
+export function PaperRow({ paper, action, viewer = true }: { paper: Paper; action?: React.ReactNode; viewer?: boolean }) {
   const [open, setOpen] = useState(false);
+  const openPaper = useOpenPaper();
   const ft = FULLTEXT_LABEL[paper.fullTextStatus];
   return (
     <div className="paper">
@@ -22,20 +26,25 @@ export function PaperRow({ paper, action }: { paper: Paper; action?: React.React
         <span>{paper.authors.slice(0, 2).join(', ')}{paper.authors.length > 2 ? ' et al.' : ''} · {paper.year ?? '—'}</span>
         <span className={'badge ' + ft.cls}>{ft.text}</span>
         {paper.isMock && <MockBadge title="虛構文獻，僅供測試介面" />}
+        {!paper.isMock && <span className="badge">{SOURCE_LABEL[paper.source] ?? paper.source}</span>}
         {paper.externalIds.pmid && <span className="badge">PMID {paper.externalIds.pmid}</span>}
+        {viewer && <button className="btn ghost small" onClick={() => openPaper({ paperId: paper.id })}>原文</button>}
         {action}
       </div>
       {open && (
         <div className="paper-abstract">
           <div className="small muted" style={{ marginBottom: 4 }}>{paper.journal}</div>
           {paper.abstract || <span className="muted">（無摘要）</span>}
+          {paper.fullTextNote && <div className="small muted" style={{ marginTop: 6 }}>{paper.fullTextNote}</div>}
         </div>
       )}
     </div>
   );
 }
 
-export default function PoolPanel({ project, onOpenTopic, onDeleteProject }: { project: Project; onOpenTopic: () => void; onDeleteProject: () => void }) {
+export default function PoolPanel({ project, onOpenTopic, onDeleteProject, onFetchFullText, ftProgress }: {
+  project: Project; onOpenTopic: () => void; onDeleteProject: () => void; onFetchFullText: () => void; ftProgress: string | null;
+}) {
   const toast = useToast();
   const v = project.currentPoolVersion;
   const papers = useLiveQuery(async () => {
@@ -44,6 +53,7 @@ export default function PoolPanel({ project, onOpenTopic, onDeleteProject }: { p
   }, [project.id, v]);
   const runs = useLiveQuery(() => db.searchRuns.where('projectId').equals(project.id).reverse().sortBy('ranAt'), [project.id]);
 
+  const pending = papers?.filter((p) => !p.isMock && p.fullTextStatus !== 'full_text' && !p.fullTextCheckedAt).length ?? 0;
   const counts = papers?.reduce<Record<string, number>>((acc, p) => ((acc[p.fullTextStatus] = (acc[p.fullTextStatus] ?? 0) + 1), acc), {});
 
   return (
@@ -68,6 +78,11 @@ export default function PoolPanel({ project, onOpenTopic, onDeleteProject }: { p
           >
             {project.poolLocked ? '解除鎖定' : `鎖定 v${v}`}
           </button>
+          {(pending > 0 || ftProgress) && (
+            <button className="btn small" onClick={onFetchFullText} disabled={!!ftProgress} title="從 Europe PMC 取得開放取用全文">
+              {ftProgress ?? `取得全文（${pending}）`}
+            </button>
+          )}
         </div>
       </div>
 

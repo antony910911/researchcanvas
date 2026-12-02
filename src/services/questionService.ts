@@ -8,6 +8,9 @@ import { applyEvidenceGate } from '../evidence/gate';
 import { rankChunks } from '../evidence/retrieval';
 import { runAI } from './ai';
 
+/** 回答一個問題時給 AI 看幾段原文 */
+export const ANSWER_PASSAGES = 12;
+
 /**
  * 單張問題便利貼的完整流程：
  * 萃取關鍵字 → 在「目前文獻池版本」內二次檢索 → 生成結構化回答 → 證據安全閘門 → 存成新答案版本
@@ -31,7 +34,7 @@ export async function analyzeQuestion(provider: AIProvider, questionId: ID): Pro
 
   const { chunks, papers } = await poolChunks(q.projectId, version);
   const purposes = q.purposes.map((p) => p.purpose);
-  const ranked = rankChunks(chunks, terms, purposes, 8);
+  const ranked = rankChunks(chunks, terms, purposes, ANSWER_PASSAGES);
 
   const res = await runAI<AnswerOutput>(provider, q.projectId, {
     task: 'answer_question',

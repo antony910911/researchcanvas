@@ -5,6 +5,7 @@ import { getActiveProvider } from './ai/registry';
 import Canvas from './components/Canvas';
 import EvidencePanel from './components/EvidencePanel';
 import Overview from './components/Overview';
+import PanelResizer, { readPanelWidth } from './components/PanelResizer';
 import PoolPanel from './components/PoolPanel';
 import SettingsDialog from './components/SettingsDialog';
 import TopicDialog from './components/TopicDialog';
@@ -47,6 +48,8 @@ function Workspace() {
   const [selectedQ, setSelectedQ] = useState<string | null>(null);
   const [leftOpen, setLeftOpen] = useState(!isNarrow());
   const [rightOpen, setRightOpen] = useState(!isNarrow());
+  const [leftW, setLeftW] = useState<number | null>(() => readPanelWidth('left'));
+  const [rightW, setRightW] = useState<number | null>(() => readPanelWidth('right'));
   const [topicOpen, setTopicOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -228,7 +231,9 @@ function Workspace() {
         <button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>
       </div>
 
-      <div className={mainCls}>
+      <div className={mainCls} style={{ ...(leftW ? { '--left-w': `${leftW}px` } : {}), ...(rightW ? { '--right-w': `${rightW}px` } : {}) } as React.CSSProperties}>
+        <PanelResizer side="left" onChange={setLeftW} />
+        <PanelResizer side="right" onChange={setRightW} />
         {leftOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setLeftOpen(false)} />}
         <aside className="panel left">
           {project ? (

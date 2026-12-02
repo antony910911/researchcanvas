@@ -14,6 +14,8 @@ import type {
   FollowUpOutput,
   ProposeInput,
   ProposeOutput,
+  ReviewInput,
+  ReviewOutput,
   StructuredRequest,
   StructuredResult,
 } from './types';
@@ -168,6 +170,30 @@ function followUp(input: FollowUpInput): FollowUpOutput {
   return { questions: out.filter((x) => !input.existing.includes(x.text)) };
 }
 
+const MOCK_REVIEW: Record<string, { comment: string; purpose: Purpose; ask: (q: string) => string }> = {
+  domain_expert: { comment: '[MOCK] 確認問題裡的名詞定義是否和領域慣用一致', purpose: 'map', ask: (q) => `[MOCK] 「${q}」的關鍵機制目前有共識嗎？` },
+  experimentalist: { comment: '[MOCK] 需要說明操作條件與對照組才能用實驗回答', purpose: 'method', ask: (q) => `[MOCK] 要驗證「${q}」，最少需要哪些量測項目？` },
+  data_analyst: { comment: '[MOCK] 需要確認資料量與變數是否足夠建模', purpose: 'number', ask: (q) => `[MOCK] 「${q}」需要多少筆資料才可信？` },
+  critic: { comment: '[MOCK] 這個問題隱含了一個尚未查證的假設', purpose: 'gap', ask: (q) => `[MOCK] 有沒有和「${q}」相反的證據？` },
+  industry: { comment: '[MOCK] 需要考慮實場的成本與維護', purpose: 'gap', ask: (q) => `[MOCK] 「${q}」在實場的成本限制是什麼？` },
+  grant_reviewer: { comment: '[MOCK] 預期成果需要可以量化的指標', purpose: 'method', ask: (q) => `[MOCK] 「${q}」的成果要用什麼指標衡量？` },
+};
+
+function review(input: ReviewInput): ReviewOutput {
+  const q = input.question.replace(/^\[MOCK\]\s*/, '').replace(/[？?]$/, '');
+  return {
+    reviews: input.roles.map((r) => {
+      const t = MOCK_REVIEW[r.id] ?? MOCK_REVIEW.critic;
+      const text = t.ask(q);
+      return {
+        role: r.id as ReviewOutput['reviews'][number]['role'],
+        comments: [t.comment + (input.claims.length ? '' : '（尚未有答案）')],
+        question: input.existing.includes(text) ? null : { purpose: t.purpose, text, why: '[MOCK] 模板' },
+      };
+    }),
+  };
+}
+
 const est = (v: unknown) => Math.ceil(JSON.stringify(v).length / 4);
 
 export const mockProvider: AIProvider = {
@@ -195,6 +221,9 @@ export const mockProvider: AIProvider = {
         break;
       case 'follow_up':
         raw = followUp(req.input as FollowUpInput);
+        break;
+      case 'review_question':
+        raw = review(req.input as ReviewInput);
         break;
       case 'judge_support':
         throw new Error('Mock 不做語意判斷：請在設定中改用 Gemini 或 Ollama');

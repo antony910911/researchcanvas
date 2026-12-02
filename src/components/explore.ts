@@ -9,3 +9,6 @@ export const EXPLORE: Record<ExploreStatus, { label: string; icon: string; cls: 
   dropped: { label: '不值得繼續', icon: '–', cls: '', desc: '先停在這裡，不再往下追' },
 };
 export const EXPLORE_ORDER: ExploreStatus[] = ['open', 'confirmed', 'insufficient', 'to_verify', 'dropped'];
+
+/** AI 提出的便利貼是怎麼來的 */
+export const ORIGIN_LABEL = { ai_first_round: '第一輪問題', ai_follow_up: '追問', ai_review: '審查建議', ai_auto: '自動研究的追問' } as const;

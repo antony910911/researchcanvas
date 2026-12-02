@@ -105,8 +105,8 @@ export default function NoteSearch({ q, onClose, onAnswered }: { q: Question; on
             <textarea value={query} onChange={(e) => setQuery(e.target.value)} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12, minHeight: 56 }} />
           </label>
           <div className="row">
-            <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} style={{ width: 'auto' }} aria-label="每個資料庫取幾篇">
-              {[10, 15, 25, 50].map((n) => <option key={n} value={n}>每個資料庫 {n} 篇</option>)}
+            <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} style={{ width: 'auto' }} aria-label="最多取幾篇">
+              {[10, 15, 25, 50].map((n) => <option key={n} value={n}>最多 {n} 篇</option>)}
             </select>
             <button className="btn small primary" onClick={search} disabled={!!step || !query.trim()}>{step && !results ? step : '搜尋'}</button>
           </div>

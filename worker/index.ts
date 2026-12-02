@@ -1,6 +1,6 @@
 // Cloudflare Worker：/api/* 為同步 API，其餘交給靜態檔（App 本體）
 import type { D1Database, Fetcher } from './d1';
-import { authenticate, pull, push, status, SyncError } from './sync';
+import { authenticate, claim, pull, push, status, SyncError, syncSetupState } from './sync';
 
 export interface Env {
   DB: D1Database;
@@ -33,8 +33,12 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   const cors = corsHeaders(request, env);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   try {
-    if (url.pathname === '/api/health') return json({ ok: true, syncConfigured: !!env.SYNC_TOKENS?.trim() }, 200, cors);
-    const user = await authenticate(request.headers.get('authorization'), env.SYNC_TOKENS);
+    if (url.pathname === '/api/health') {
+      const st = await syncSetupState(env.DB, env.SYNC_TOKENS);
+      return json({ ok: true, syncConfigured: st.configured, claimable: st.claimable }, 200, cors);
+    }
+    if (url.pathname === '/api/sync/claim' && request.method === 'POST') return json(await claim(env.DB, request.headers.get('authorization'), env.SYNC_TOKENS), 200, cors);
+    const user = await authenticate(request.headers.get('authorization'), env.SYNC_TOKENS, env.DB);
     if (url.pathname === '/api/sync/status' && request.method === 'GET') return json(await status(env.DB, user), 200, cors);
     if (url.pathname === '/api/sync/pull' && request.method === 'GET') {
       const since = Number(url.searchParams.get('since') ?? 0) || 0;

@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { serverStatus } from '../sync/engine';
+import { claimSync, serverStatus, syncHealth } from '../sync/engine';
 import { runSync, syncSettingsChanged, useSyncState } from '../sync/auto';
+import { syncLink } from '../sync/link';
 import { generateSyncKey, getSyncSettings, setSyncSettings, type SyncSettings as S } from '../sync/settings';
 
 const DOCS = 'https://github.com/antony910911/researchcanvas/blob/main/docs/SETUP.md#3-開啟跨裝置同步';
 
+type Msg = { ok: boolean; msg: string } | 'busy' | null;
+
 export default function SyncSettings() {
   const [s, setS] = useState<S>(getSyncSettings());
   const [showKey, setShowKey] = useState(false);
-  const [test, setTest] = useState<{ ok: boolean; msg: string } | 'testing' | null>(null);
+  const [test, setTest] = useState<Msg>(null);
+  const [linkShown, setLinkShown] = useState<string | null>(null);
   const state = useSyncState();
 
   const save = (patch: Partial<S>) => {
@@ -19,7 +23,7 @@ export default function SyncSettings() {
   };
 
   const check = async () => {
-    setTest('testing');
+    setTest('busy');
     try {
       const r = await serverStatus({ ...s, enabled: true });
       setTest({ ok: true, msg: `連線成功（${r.user}，雲端 ${r.records} 筆資料）` });
@@ -28,7 +32,41 @@ export default function SyncSettings() {
     }
   };
 
-  const copy = async () => {
+  /** 一鍵開啟：網站還沒有金鑰時，產生一把並登記；已經有時，說明要從第一台裝置拿連結 */
+  const turnOn = async () => {
+    setTest('busy');
+    try {
+      if (s.token) {
+        await serverStatus({ ...s, enabled: true });
+        save({ enabled: true });
+        setTest({ ok: true, msg: '已開啟同步' });
+        return;
+      }
+      const h = await syncHealth(s);
+      if (!h.claimable) {
+        setTest({ ok: false, msg: '這個網站已經在別台裝置開過同步：請到那台裝置的設定按「複製連結給其他裝置」，再在這台打開那個連結' });
+        return;
+      }
+      const token = generateSyncKey();
+      await claimSync({ ...s, token });
+      save({ token, enabled: true, prefs: s.prefs ?? true });
+      setTest({ ok: true, msg: '已開啟同步。其他裝置請用下面的「複製連結給其他裝置」' });
+    } catch (e) {
+      setTest({ ok: false, msg: (e as Error).message });
+    }
+  };
+
+  const copyLink = async () => {
+    const link = syncLink(s.token);
+    try {
+      await navigator.clipboard.writeText(link);
+      setTest({ ok: true, msg: '已複製連結，請用 AirDrop、LINE 傳給自己，在另一台裝置打開' });
+    } catch {
+      setLinkShown(link);
+    }
+  };
+
+  const copyKey = async () => {
     try {
       await navigator.clipboard.writeText(s.token);
       setTest({ ok: true, msg: '已複製金鑰' });
@@ -38,62 +76,74 @@ export default function SyncSettings() {
   };
 
   const box = { border: '1px solid var(--border)', borderRadius: 8, padding: 10 } as const;
+  const on = s.enabled && !!s.token;
 
   return (
     <div style={box} className="stack">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <label className="row" style={{ gap: 8, fontWeight: 600 }}>
-          <input type="checkbox" checked={s.enabled} disabled={!s.token} onChange={(e) => save({ enabled: e.target.checked })} />
-          開啟跨裝置同步（Cloudflare）
-        </label>
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+        <strong>{on ? '☁ 跨裝置同步：已開啟' : '☁ 跨裝置同步：未開啟（資料只存在這台裝置）'}</strong>
         <span className="row" style={{ gap: 6 }}>
-          {test === 'testing' && <span className="badge">測試中…</span>}
-          {test && test !== 'testing' && <span className={'badge ' + (test.ok ? 'ok' : 'bad')} style={{ whiteSpace: 'normal' }}>{test.msg}</span>}
-          <button className="btn small" onClick={check} disabled={!s.token}>連線測試</button>
-          <button className="btn small" onClick={runSync} disabled={!s.enabled || !s.token || state.kind === 'syncing'}>立即同步</button>
+          {!on && <button className="btn small primary" onClick={turnOn} disabled={test === 'busy'}>在這台裝置開啟同步</button>}
+          {on && <button className="btn small primary" onClick={copyLink}>複製連結給其他裝置</button>}
+          {on && <button className="btn small" onClick={runSync} disabled={state.kind === 'syncing'}>立即同步</button>}
         </span>
       </div>
-      <div className="grid2">
-        <label className="field"><span>同步金鑰</span>
-          <span className="row" style={{ gap: 4 }}>
-            <input
-              type={showKey ? 'text' : 'password'}
-              value={s.token}
-              onChange={(e) => save({ token: e.target.value.trim(), enabled: s.enabled && !!e.target.value.trim() })}
-              placeholder="貼上金鑰，或按「產生」"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <button className="btn ghost small" onClick={() => setShowKey((v) => !v)}>{showKey ? '隱藏' : '顯示'}</button>
-          </span>
+      {test === 'busy' && <span className="badge">處理中…</span>}
+      {test && test !== 'busy' && <div className={'small'} style={{ color: test.ok ? 'var(--ok)' : 'var(--bad)' }}>{test.msg}</div>}
+      {state.kind === 'error' && on && <div className="small" style={{ color: 'var(--bad)' }}>上次同步失敗：{state.message}</div>}
+      {linkShown && (
+        <label className="field"><span>複製這個連結（不能自動複製時）</span>
+          <input type="text" readOnly value={linkShown} onFocus={(e) => e.currentTarget.select()} />
         </label>
-        <label className="field"><span>同步伺服器網址（留白＝本網站）</span>
-          <input type="text" value={s.url} onChange={(e) => save({ url: e.target.value.trim() })} placeholder="https://researchcanvas.xxx.workers.dev" autoComplete="off" />
-        </label>
+      )}
+      <div className="howto">
+        <ol style={{ margin: '4px 0' }}>
+          <li>第一台裝置：按「在這台裝置開啟同步」。</li>
+          <li>按「複製連結給其他裝置」，用 AirDrop、LINE 傳給自己。</li>
+          <li>在另一台裝置打開那個連結，就會自動開啟同步並下載所有專案、文獻、白板，以及 API 金鑰。</li>
+        </ol>
+        之後兩台都會自動同步（開啟時、每分鐘、修改後幾秒），離線照常使用。兩台改到同一張便利貼時，以最後修改的為準。
+        連結裡的金鑰等同密碼，拿到的人可以讀寫你的研究資料，不要貼在公開的地方。
       </div>
       <label className="row small" style={{ gap: 8 }}>
         <input type="checkbox" checked={s.prefs !== false} onChange={(e) => save({ prefs: e.target.checked })} />
-        一併同步 API 金鑰與設定（Gemini、Ollama、NCBI、Grabit、目前使用的 AI），換裝置只要貼同步金鑰
+        一併同步 API 金鑰與設定（Gemini、Ollama、NCBI、OpenAlex、Grabit、目前使用的 AI）
       </label>
-      <div className="row" style={{ gap: 6 }}>
-        <button className="btn small" onClick={() => { save({ token: generateSyncKey(), enabled: false }); setShowKey(true); setTest(null); }}>
-          產生新金鑰（第一台裝置）
-        </button>
-        <button className="btn small ghost" onClick={copy} disabled={!s.token}>複製金鑰</button>
-        {state.kind === 'error' && <span className="small" style={{ color: 'var(--bad)' }}>上次同步失敗：{state.message}</span>}
-      </div>
-      <div className="howto">
-        研究資料平常存在這台裝置，連上網路時自動與你的 Cloudflare 同步；離線照常使用，恢復連線後自動補上。
-        兩台裝置改到同一張便利貼時，以最後修改的為準。
-        <ol>
-          <li>第一台裝置按「產生新金鑰」→「複製金鑰」</li>
-          <li>到 Cloudflare 把金鑰存成祕密變數 <code>SYNC_TOKENS</code>（<a href={DOCS} target="_blank" rel="noreferrer">步驟</a>）</li>
-          <li>回來按「連線測試」，成功後勾選「開啟跨裝置同步」</li>
-          <li>其他裝置：貼上同一把金鑰 → 連線測試 → 勾選開啟</li>
-        </ol>
-        金鑰等同密碼，拿到的人可以讀寫你的研究資料；請用 AirDrop 或密碼管理工具傳到其他裝置，不要貼在公開的地方。
-        勾選「一併同步 API 金鑰與設定」時，金鑰會存在你自己的 Cloudflare D1（只有拿得到同步金鑰的人讀得到），其他裝置同步後自動帶入；外觀與字型仍是每台裝置各自設定。
-      </div>
+      <details>
+        <summary className="small">進階：手動貼金鑰、自訂伺服器</summary>
+        <div className="stack" style={{ marginTop: 8 }}>
+          <label className="row small" style={{ gap: 8 }}>
+            <input type="checkbox" checked={s.enabled} disabled={!s.token} onChange={(e) => save({ enabled: e.target.checked })} />
+            開啟同步
+          </label>
+          <div className="grid2">
+            <label className="field"><span>同步金鑰</span>
+              <span className="row" style={{ gap: 4 }}>
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={s.token}
+                  onChange={(e) => save({ token: e.target.value.trim(), enabled: s.enabled && !!e.target.value.trim() })}
+                  placeholder="貼上金鑰"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button className="btn ghost small" onClick={() => setShowKey((v) => !v)}>{showKey ? '隱藏' : '顯示'}</button>
+              </span>
+            </label>
+            <label className="field"><span>同步伺服器網址（留白＝本網站）</span>
+              <input type="text" value={s.url} onChange={(e) => save({ url: e.target.value.trim() })} placeholder="https://researchcanvas.xxx.workers.dev" autoComplete="off" />
+            </label>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            <button className="btn small" onClick={check} disabled={!s.token}>連線測試</button>
+            <button className="btn small ghost" onClick={copyKey} disabled={!s.token}>複製金鑰</button>
+            <button className="btn small ghost" onClick={() => { save({ token: generateSyncKey(), enabled: false }); setShowKey(true); setTest(null); }}>產生新金鑰</button>
+          </div>
+          <div className="small muted">
+            也可以照舊把金鑰存成 Cloudflare 祕密變數 <code>SYNC_TOKENS</code>（<a href={DOCS} target="_blank" rel="noreferrer">步驟</a>），設了之後以它為準。
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

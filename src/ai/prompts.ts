@@ -1,6 +1,6 @@
 // 各任務的提示詞。所有任務都要求只輸出 JSON，並由 validate.ts 驗證；證據引文再由證據閘門逐字比對。
 import { PURPOSES } from '../domain/purposes';
-import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, FollowUpInput, JudgeInput, ProposeInput } from './types';
+import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, FollowUpInput, JudgeInput, ProposeInput, ReviewInput } from './types';
 
 export interface Prompt {
   system: string;
@@ -139,6 +139,30 @@ ${claims}
 5. 不要和這些已有的問題重複：${f.existing.join('；') || '（無）'}
 
 輸出格式：{"questions": [{"purpose": "map"|"method"|"number"|"gap", "text": "追問", "why": "一句理由"}]}`,
+      };
+    }
+    case 'review_question': {
+      const r = input as ReviewInput;
+      const claims = r.claims.map((c) => `- [${c.kind}${c.status !== 'ok' ? '，' + c.status : ''}] ${c.text}`).join('\n');
+      const roles = r.roles.map((x) => `- ${x.id}（${x.label}）：${x.lens}`).join('\n');
+      return {
+        system: COMMON,
+        user: `請分別扮演下面幾個審查角色，審查一個研究問題${claims ? '和它目前的答案' : ''}。
+研究主題：${r.topic || '未填'}
+研究目的：${r.aim || '未填'}
+要審查的問題：${r.question}
+${claims ? `目前答案的結論（括號內是結論類型與證據狀態）：\n${claims}\n答案指出的缺口：${r.gaps.join('；') || '（無）'}` : '（這個問題還沒有答案，只審問題本身問得好不好）'}
+
+審查角色：
+${roles}
+
+規則：
+1. 每個角色只從自己的角度給 1 到 3 點具體意見，一點一句話，不要重複其他角色說過的。
+2. 意見是你的推論，不要捏造文獻、數據或引用；需要證據的地方就說「需要查證」。
+3. 每個角色可以建議 1 個值得再問的問題（沒有就給 null）。問題用繁體中文、一句話、不要在問題裡放答案。purpose 選 map（建立地圖）、method（找方法）、number（找數字）、gap（找缺口）。
+4. 建議的問題不要和這些已有的問題重複：${r.existing.join('；') || '（無）'}
+
+輸出格式：{"reviews": [{"role": "角色 id", "comments": ["意見"], "question": {"purpose": "map"|"method"|"number"|"gap", "text": "問題", "why": "一句理由"} 或 null}]}`,
       };
     }
   }

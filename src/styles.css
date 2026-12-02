@@ -60,7 +60,7 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 /* 整頁固定為視窗高度：開關選單、面板內容變長都不會讓頁面跟著變長 */
-html, body { overflow: hidden; }
+html, body { overflow: hidden; overscroll-behavior: none; }
 @supports (height: 100dvh) { html, body, #root { height: 100dvh; } }
 body {
   font-family: var(--font);
@@ -75,6 +75,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 /* ---------- layout ---------- */
 .app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100%; overflow: hidden; }
+/* 固定在視窗上：iPhone／iPad Safari 的網址列收合、鍵盤或選單開合時，白板高度不會跟著跳；也避免整頁被拖動 */
+@media (pointer: coarse) { .app { position: fixed; inset: 0; height: auto; } }
 .mock-banner {
   background: #2a1f3d; color: var(--mock); font-size: calc(12px * var(--fs)); padding: 5px 16px;
   text-align: center;
@@ -320,7 +322,7 @@ table.meas th, table.meas td { border-bottom: 1px solid var(--sunken); padding: 
 
 /* ---------- dialog ---------- */
 .dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 50; display: grid; place-items: center; padding: 16px; backdrop-filter: blur(2px); }
-.dialog { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; width: min(720px, 100%); max-height: calc(100vh - 32px); overflow: auto; box-shadow: var(--shadow-lg); }
+.dialog { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; width: min(720px, 100%); max-height: calc(100vh - 32px); max-height: calc(100svh - 32px); overflow: auto; box-shadow: var(--shadow-lg); }
 .dialog header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .dialog header h2 { margin: 0; font-size: calc(17px * var(--fs)); flex: 1; font-weight: 800; }
 .dialog .body { padding: 16px 20px; }
@@ -456,3 +458,13 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .followup { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .followup:last-of-type { border-bottom: 0; }
 .followup .grow { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+
+/* 問題引擎第二步：審查小組與自動研究 */
+.review-card { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--sunken); }
+.review-card .review-head { font-weight: 700; font-size: calc(13px * var(--fs)); margin-bottom: 4px; }
+.review-card ul { margin: 0 0 4px; padding-left: 18px; font-size: calc(13px * var(--fs)); }
+.auto-log { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; max-height: 260px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.auto-step { display: flex; gap: 6px; font-size: calc(12.5px * var(--fs)); align-items: baseline; }
+.auto-step .auto-icon { width: 14px; text-align: center; font-weight: 800; }
+.auto-step.answered .auto-icon, .auto-step.followed .auto-icon { color: var(--ok); }
+.auto-step.insufficient .auto-icon, .auto-step.error .auto-icon { color: var(--bad); }

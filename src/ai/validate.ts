@@ -1,6 +1,7 @@
 // 結構化輸出驗證：模型回傳格式不合法時拋錯（不靜默修補、不切換服務）
 import type { ClaimKind, Purpose } from '../domain/types';
-import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, FollowUpOutput, JudgeOutput, ProposeOutput } from './types';
+import { REVIEWER_IDS, type ReviewerId } from '../domain/reviewers';
+import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, FollowUpOutput, JudgeOutput, ProposeOutput, ReviewItem, ReviewOutput } from './types';
 
 class SchemaError extends Error {
   constructor(msg: string) {
@@ -137,4 +138,29 @@ export function validatePropose(v: unknown): ProposeOutput {
 
 export function validateFollowUp(v: unknown): FollowUpOutput {
   return { questions: suggestions(v, 3) };
+}
+
+/** 審查：只收認得的角色；每個角色最多 3 點意見、1 個建議問題；同一角色重複出現只留第一個 */
+export function validateReview(v: unknown, allowed: readonly string[] = REVIEWER_IDS): ReviewOutput {
+  if (!isObj(v) || !Array.isArray(v.reviews)) throw new SchemaError('reviews 必須是陣列');
+  const seen = new Set<string>();
+  const out: ReviewItem[] = [];
+  for (const [i, r] of v.reviews.entries()) {
+    if (!isObj(r)) throw new SchemaError(`reviews[${i}]`);
+    const role = str(r.role, `reviews[${i}].role`) as ReviewerId;
+    if (!REVIEWER_IDS.includes(role) || !allowed.includes(role) || seen.has(role)) continue;
+    seen.add(role);
+    const comments = (Array.isArray(r.comments) ? r.comments : []).filter((c): c is string => typeof c === 'string').map((c) => c.trim()).filter(Boolean).slice(0, 3);
+    let question: ReviewItem['question'] = null;
+    if (isObj(r.question) && typeof r.question.text === 'string' && r.question.text.trim()) {
+      try {
+        question = suggestions({ questions: [r.question] }, 1)[0];
+      } catch {
+        question = null;
+      }
+    }
+    if (comments.length || question) out.push({ role, comments, question });
+  }
+  if (!out.length) throw new SchemaError('沒有任何審查意見');
+  return { reviews: out };
 }

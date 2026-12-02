@@ -116,6 +116,11 @@ export interface Question extends Base {
   latestAnswerId: ID | null;
   /** 由 ChatGPT 對話匯入的卡片才有 */
   importCheck?: ImportCheck;
+  /** 便利貼顏色（#rrggbb）；未設定時用預設黃色 */
+  color?: string;
+  /** 便利貼大小（使用者拉過才有） */
+  w?: number;
+  h?: number;
 }
 
 export type ClaimKind = 'fact' | 'author_interpretation' | 'ai_inference';

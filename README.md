@@ -1,1 +1,70 @@
-# researchcanvas
+# Research Canvas
+
+AI 證據導向研究工作台。以「研究問題」為基本單位：先建立可控的文獻池，再在白板上用便利貼提問、
+於池內二次檢索、追溯原文證據，最後收斂成可驗證的研究構想。
+
+> **目前版本：M0（最小可運行版本）**
+> AI 與文獻皆為 **MOCK 模擬**（介面會清楚標示）。尚未連接 PubMed / Europe PMC 或任何真實模型。
+
+## 快速開始
+
+需要 Node.js 20 以上。
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # 單元測試（證據閘門、Mock 流程、匯出入、文獻池版本）
+npm run build      # 產生靜態 PWA 到 dist/
+npm run preview    # 預覽建置結果
+```
+
+![M0 畫面](docs/screenshot.png)
+
+第一次開啟時按「載入 MOCK 示範專案」即可體驗完整流程。
+
+### iPad / Mac / Windows
+
+`dist/` 是純靜態網站，可免費部署到 GitHub Pages 或 Cloudflare Pages。
+iPad 以 Safari 開啟後「分享 → 加入主畫面」，即可像 App 一樣全螢幕使用。
+
+## M0 可以做什麼
+
+| 功能 | 說明 |
+|---|---|
+| 主題與檢索 | 自然語言問題 → 萃取概念／同義詞／MeSH／布林檢索式（可編輯）→ 篩選年份與研究類型 → 搜尋 → 勾選加入文獻池 |
+| 文獻池 | 版本化；鎖定後再加入文獻會建立新版本，舊答案仍對應舊版本。顯示全文／僅摘要狀態 |
+| 研究白板 | 拖拉便利貼、雙指或滾輪縮放、平移、拉線建立關聯、雙擊空白處新增、Delete 刪除、依目的排成四欄 |
+| 問題便利貼 | 一張一個問題；在目前文獻池內二次檢索並回答，答案掛在該便利貼上，重新分析會保留舊版本 |
+| 證據面板 | 結論分成「事實／作者解釋／AI 推論」；每條連到原文段落並高亮引文；數值表含單位、基準、條件、出處 |
+| 證據安全閘門 | 引文必須逐字存在於池內段落（容許空白、全半形、標點差異），否則標「待查核／證據不足」；文獻資訊一律取自資料庫，不採用 AI 輸出 |
+| 四種研究目的 | 建立地圖／找方法／找數字／找缺口；可多選，AI 建議以虛線顯示，手動設定不會被 AI 覆寫；「歸納目的」一次整理整個白板 |
+| 儲存與匯出 | 瀏覽器 IndexedDB 自動儲存；匯出 JSON（可再匯入）與 Markdown |
+
+## 文件
+
+- [系統架構](docs/ARCHITECTURE.md)
+- [資料庫 Schema](docs/SCHEMA.md)
+- [開發階段規劃](docs/ROADMAP.md)
+
+## 目錄
+
+```
+docs/                 架構、schema、規劃
+public/               PWA 圖示
+scripts/make-icons.cjs 由 icon.svg 產生 PNG 圖示
+src/
+  domain/             型別（唯一真實來源）、四種研究目的定義
+  db/                 Dexie schema、CRUD、匯出入
+  ai/                 AIProvider 介面、輸出驗證、Mock provider、provider 註冊（Claude/GPT/Gemini/Ollama stub）
+  sources/            LiteratureSource 介面、Mock 文獻庫（PubMed / Europe PMC 於 M1）
+  evidence/           池內檢索、正規化比對、證據安全閘門
+  services/           檢索、問題分析、目的歸納流程
+  mock/               虛構文獻與示範專案（全部標記 MOCK）
+  components/         白板、文獻池、證據面板、對話框
+tests/                Vitest 單元測試
+```
+
+## 技術選擇
+
+全部為免費開源套件：Vite、React、TypeScript、React Flow（@xyflow/react, MIT）、Dexie（Apache-2.0）、
+vite-plugin-pwa（MIT）、Vitest。M0 不需要任何伺服器、帳號或付費服務。

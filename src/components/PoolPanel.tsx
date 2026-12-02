@@ -1,0 +1,117 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useState } from 'react';
+import { db } from '../db/db';
+import { poolPaperIds, removeFromPool, setPoolLocked } from '../db/repo';
+import type { FullTextStatus, Paper, Project } from '../domain/types';
+import { MockBadge, useToast } from './ui';
+
+export const FULLTEXT_LABEL: Record<FullTextStatus, { text: string; cls: string }> = {
+  full_text: { text: '全文', cls: 'ok' },
+  abstract_only: { text: '僅摘要', cls: 'warn' },
+  none: { text: '無全文', cls: 'bad' },
+  parse_failed: { text: '解析失敗', cls: 'bad' },
+};
+
+export function PaperRow({ paper, action }: { paper: Paper; action?: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ft = FULLTEXT_LABEL[paper.fullTextStatus];
+  return (
+    <div className="paper">
+      <div className="paper-title" onClick={() => setOpen((v) => !v)}>{paper.title}</div>
+      <div className="paper-meta row" style={{ gap: 4, marginTop: 2 }}>
+        <span>{paper.authors.slice(0, 2).join(', ')}{paper.authors.length > 2 ? ' et al.' : ''} · {paper.year ?? '—'}</span>
+        <span className={'badge ' + ft.cls}>{ft.text}</span>
+        {paper.isMock && <MockBadge title="虛構文獻，僅供測試介面" />}
+        {paper.externalIds.pmid && <span className="badge">PMID {paper.externalIds.pmid}</span>}
+        {action}
+      </div>
+      {open && (
+        <div className="paper-abstract">
+          <div className="small muted" style={{ marginBottom: 4 }}>{paper.journal}</div>
+          {paper.abstract || <span className="muted">（無摘要）</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function PoolPanel({ project, onOpenTopic, onDeleteProject }: { project: Project; onOpenTopic: () => void; onDeleteProject: () => void }) {
+  const toast = useToast();
+  const v = project.currentPoolVersion;
+  const papers = useLiveQuery(async () => {
+    const ids = await poolPaperIds(project.id, v);
+    return (await db.papers.bulkGet(ids)).filter((p): p is Paper => !!p);
+  }, [project.id, v]);
+  const runs = useLiveQuery(() => db.searchRuns.where('projectId').equals(project.id).reverse().sortBy('ranAt'), [project.id]);
+
+  const counts = papers?.reduce<Record<string, number>>((acc, p) => ((acc[p.fullTextStatus] = (acc[p.fullTextStatus] ?? 0) + 1), acc), {});
+
+  return (
+    <>
+      <div className="section">
+        <h3><span className="grow">文獻池</span>
+          <span className={'badge ' + (project.poolLocked ? 'solid' : '')}>v{v}{project.poolLocked ? ' · 已鎖定' : ''}</span>
+        </h3>
+        {project.topic && <div className="small" style={{ marginBottom: 8 }}>{project.topic}</div>}
+        <div className="row small muted" style={{ marginBottom: 8 }}>
+          共 {papers?.length ?? 0} 篇
+          {counts && Object.entries(counts).map(([k, n]) => (
+            <span key={k}>· {FULLTEXT_LABEL[k as FullTextStatus].text} {n}</span>
+          ))}
+        </div>
+        <div className="row">
+          <button className="btn small" onClick={onOpenTopic}>搜尋與加入</button>
+          <button
+            className="btn small"
+            onClick={() => setPoolLocked(project.id, !project.poolLocked)}
+            title="鎖定後，答案會對應到固定的文獻池版本；再新增文獻會建立新版本"
+          >
+            {project.poolLocked ? '解除鎖定' : `鎖定 v${v}`}
+          </button>
+        </div>
+      </div>
+
+      <div className="section">
+        {papers?.length === 0 && <div className="muted small">文獻池是空的。按「搜尋與加入」以自然語言建立檢索。</div>}
+        {papers?.map((p) => (
+          <PaperRow
+            key={p.id}
+            paper={p}
+            action={
+              !project.poolLocked && (
+                <button
+                  className="btn ghost small"
+                  onClick={() => removeFromPool(project.id, p.id).catch((e) => toast(e.message, true))}
+                  title="從目前版本移除"
+                >
+                  移除
+                </button>
+              )
+            }
+          />
+        ))}
+      </div>
+
+      <div className="section">
+        <h3>檢索紀錄</h3>
+        {runs?.length === 0 && <div className="muted small">尚無</div>}
+        {runs?.map((r) => (
+          <div key={r.id} className="small" style={{ marginBottom: 10 }}>
+            <div className="row" style={{ gap: 4 }}>
+              <span className="badge">{r.source}</span>
+              {r.isMock && <MockBadge />}
+              <span className="muted">{new Date(r.ranAt).toLocaleString()}</span>
+            </div>
+            <div style={{ marginTop: 2 }}>{r.naturalLanguage}</div>
+            <code className="muted" style={{ fontSize: 11, wordBreak: 'break-all' }}>{r.booleanQuery}</code>
+            <div className="muted">→ {r.resultPaperIds.length} 篇結果</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="section">
+        <button className="btn small danger" onClick={onDeleteProject}>刪除此專案</button>
+      </div>
+    </>
+  );
+}

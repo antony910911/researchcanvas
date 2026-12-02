@@ -1,0 +1,208 @@
+import { ReactFlowProvider } from '@xyflow/react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useRef, useState } from 'react';
+import { getActiveProvider } from './ai/registry';
+import Canvas from './components/Canvas';
+import EvidencePanel from './components/EvidencePanel';
+import Overview from './components/Overview';
+import PoolPanel from './components/PoolPanel';
+import SettingsDialog from './components/SettingsDialog';
+import TopicDialog from './components/TopicDialog';
+import { download, ToastProvider, useToast } from './components/ui';
+import { db } from './db/db';
+import { exportProject, importProject, toMarkdown } from './db/exporter';
+import { createProject, deleteProject } from './db/repo';
+import { createDemoProject } from './mock/seed';
+import { classifyAll } from './services/questionService';
+
+const PROJECT_KEY = 'rc.project';
+const readKey = () => {
+  try { return localStorage.getItem(PROJECT_KEY); } catch { return null; }
+};
+const isNarrow = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches;
+
+function Workspace() {
+  const toast = useToast();
+  const projects = useLiveQuery(() => db.projects.orderBy('updatedAt').reverse().toArray(), []);
+  const [projectId, setProjectId] = useState<string | null>(readKey());
+  const project = useLiveQuery(() => (projectId ? db.projects.get(projectId) : undefined), [projectId]);
+  const [selectedQ, setSelectedQ] = useState<string | null>(null);
+  const [leftOpen, setLeftOpen] = useState(!isNarrow());
+  const [rightOpen, setRightOpen] = useState(!isNarrow());
+  const [topicOpen, setTopicOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const provider = getActiveProvider();
+
+  useEffect(() => {
+    try { if (projectId) localStorage.setItem(PROJECT_KEY, projectId); } catch { /* ignore */ }
+  }, [projectId]);
+
+  // 專案被刪除或尚未選擇時，自動選第一個
+  useEffect(() => {
+    if (!projects) return;
+    if (!projectId || !projects.some((p) => p.id === projectId)) setProjectId(projects[0]?.id ?? null);
+  }, [projects, projectId]);
+
+  useEffect(() => setSelectedQ(null), [projectId]);
+
+  const selectQuestion = (id: string | null) => {
+    setSelectedQ(id);
+    if (id && isNarrow()) setRightOpen(true);
+  };
+
+  const newProject = async () => {
+    const name = window.prompt('專案名稱', '新研究專案');
+    if (!name) return;
+    const p = await createProject(name.trim());
+    setProjectId(p.id);
+    setTopicOpen(true);
+  };
+
+  const demo = async () => {
+    setBusy(true);
+    try {
+      const p = await createDemoProject();
+      setProjectId(p.id);
+      toast('已建立 MOCK 示範專案（所有文獻與 AI 輸出皆為模擬）');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const classify = async () => {
+    if (!project) return;
+    setBusy(true);
+    try {
+      const n = await classifyAll(provider, project.id);
+      toast(`已歸納 ${n} 張便利貼的研究目的${provider.isMock ? '（MOCK 規則式）' : ''}；手動設定的標籤不會被覆寫`);
+      setSelectedQ(null);
+      setRightOpen(true);
+    } catch (e) {
+      toast(String((e as Error).message), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doExport = async (kind: 'json' | 'md') => {
+    if (!project) return;
+    const b = await exportProject(project.id);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const base = `${project.name.replace(/[\\/:*?"<>|]/g, '_')}-${stamp}`;
+    if (kind === 'json') download(`${base}.json`, JSON.stringify(b, null, 2), 'application/json');
+    else download(`${base}.md`, toMarkdown(b), 'text/markdown');
+  };
+
+  const doImport = async (file: File) => {
+    try {
+      const p = await importProject(JSON.parse(await file.text()));
+      setProjectId(p.id);
+      toast(`已匯入「${p.name}」`);
+    } catch (e) {
+      toast('匯入失敗：' + (e as Error).message, true);
+    }
+  };
+
+  const removeProject = async () => {
+    if (!project) return;
+    if (!window.confirm(`確定刪除專案「${project.name}」？此動作無法復原（建議先匯出 JSON）。`)) return;
+    await deleteProject(project.id);
+  };
+
+  const mainCls = ['main', leftOpen ? '' : 'left-closed', rightOpen ? '' : 'right-closed'].join(' ');
+
+  return (
+    <div className="app">
+      {provider.isMock && (
+        <div className="mock-banner">
+          MOCK 模式：AI 輸出由規則模擬、文獻來自虛構的 MOCK 文獻庫。尚未連接 PubMed／Europe PMC 或任何真實模型。
+        </div>
+      )}
+      <div className="topbar">
+        <button className="btn ghost" onClick={() => setLeftOpen((v) => !v)} aria-label="切換文獻池" title="文獻池">☰ 文獻池</button>
+        <span className="brand">Research Canvas</span>
+        <select
+          value={projectId ?? ''}
+          onChange={(e) => setProjectId(e.target.value || null)}
+          style={{ width: 'auto', maxWidth: 260 }}
+          aria-label="選擇專案"
+        >
+          {!projects?.length && <option value="">（尚無專案）</option>}
+          {projects?.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+        <button className="btn" onClick={newProject}>＋ 專案</button>
+        <button className="btn" onClick={() => setTopicOpen(true)} disabled={!project}>主題與檢索</button>
+        <button className="btn" onClick={classify} disabled={!project || busy} title="縱觀整個白板，歸納每張便利貼的研究目的">
+          歸納目的
+        </button>
+        <span className="spacer" />
+        <button className="btn ghost" onClick={() => doExport('md')} disabled={!project}>匯出 MD</button>
+        <button className="btn ghost" onClick={() => doExport('json')} disabled={!project}>匯出 JSON</button>
+        <button className="btn ghost" onClick={() => fileRef.current?.click()}>匯入</button>
+        <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) doImport(f);
+          e.target.value = '';
+        }} />
+        <button className="btn ghost" onClick={() => setSettingsOpen(true)}>設定</button>
+        <button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>
+      </div>
+
+      <div className={mainCls}>
+        {leftOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setLeftOpen(false)} />}
+        <aside className="panel left">
+          {project ? (
+            <PoolPanel project={project} onOpenTopic={() => setTopicOpen(true)} onDeleteProject={removeProject} />
+          ) : (
+            <div className="section muted">尚未選擇專案</div>
+          )}
+        </aside>
+
+        <div className="canvas-wrap">
+          {project ? (
+            <Canvas projectId={project.id} selected={selectedQ} onSelect={selectQuestion} />
+          ) : (
+            <div className="empty-state">
+              <div className="empty-card stack">
+                <h2 style={{ margin: 0, fontSize: 18 }}>開始一個研究專案</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  以研究問題為單位：先建立文獻池，再在白板上用便利貼提問，每個答案都連回原文證據。
+                </p>
+                <div className="row">
+                  <button className="btn primary" onClick={newProject}>建立新專案</button>
+                  <button className="btn" onClick={demo} disabled={busy}>載入 MOCK 示範專案</button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {rightOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setRightOpen(false)} />}
+        <aside className="panel right">
+          {project && selectedQ ? (
+            <EvidencePanel questionId={selectedQ} onClose={() => setSelectedQ(null)} />
+          ) : project ? (
+            <Overview projectId={project.id} onSelect={selectQuestion} onDemo={demo} />
+          ) : null}
+        </aside>
+      </div>
+
+      {topicOpen && project && <TopicDialog project={project} onClose={() => setTopicOpen(false)} />}
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <ReactFlowProvider>
+        <Workspace />
+      </ReactFlowProvider>
+    </ToastProvider>
+  );
+}

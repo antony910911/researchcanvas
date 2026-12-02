@@ -104,6 +104,20 @@ describe('文獻自動對應到便利貼', () => {
     expect((await notesNeedingAnswer(p.id)).todo.length).toBe(all.total);
   });
 
+  it('問題沒改過時，重新回答沿用關鍵字，少一次 AI 呼叫', async () => {
+    const p = await createDemoProject();
+    const [q] = await db.questions.where('projectId').equals(p.id).toArray();
+    const count = () => db.modelRuns.where('projectId').equals(p.id).count();
+    await answerMany(mockProvider, [q.id]);
+    const a = await count();
+    await answerMany(mockProvider, [q.id]);
+    expect((await count()) - a).toBe(1);
+    await updateQuestion(q.id, { text: q.text + '？' });
+    const b = await count();
+    await answerMany(mockProvider, [q.id]);
+    expect((await count()) - b).toBe(2);
+  });
+
   it('示範專案有主題位置，並由主題連到第一個問題', async () => {
     const p = await createDemoProject();
     const proj = await db.projects.get(p.id);

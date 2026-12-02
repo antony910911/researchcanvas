@@ -47,15 +47,30 @@ export function mergeResults(a: SourceResult[], b: SourceResult[]): SourceResult
   return out;
 }
 
+const EPMC_GRACE_MS = 6000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** 最近一次合併搜尋的說明（例如某個來源太慢被略過） */
+export let lastSearchNote: string | null = null;
+
 export const combinedSource: LiteratureSource = {
   id: 'pubmed+europepmc',
   label: 'PubMed + Europe PMC（合併去重）',
   isMock: false,
   available: true,
   async search(q: SearchQuery) {
-    const [pm, ep] = await Promise.allSettled([pubmedSource.search(q), europePmcSource.search(q)]);
-    if (pm.status === 'rejected' && ep.status === 'rejected') throw pm.reason;
-    return mergeResults(pm.status === 'fulfilled' ? pm.value : [], ep.status === 'fulfilled' ? ep.value : []);
+    lastSearchNote = null;
+    type R = { ok: true; v: SourceResult[] } | { ok: false; e: unknown };
+    const settle = (p: Promise<SourceResult[]>): Promise<R> => p.then((v) => ({ ok: true as const, v }), (e) => ({ ok: false as const, e }));
+    const epP = settle(europePmcSource.search(q));
+    const pm = await settle(pubmedSource.search(q));
+    // PubMed 通常不到 1 秒；Europe PMC 有時要 30 秒以上。PubMed 好了之後最多再等 Europe PMC 一下，
+    // 等不到就先用 PubMed 的結果（PubMed 的紀錄也帶有 PMCID，之後一樣能取開放全文）。
+    const ep: R | null = pm.ok ? await Promise.race([epP, sleep(EPMC_GRACE_MS).then(() => null)]) : await epP;
+    if (!pm.ok && (!ep || !ep.ok)) throw pm.e;
+    if (!ep) lastSearchNote = `Europe PMC 回應太慢（超過 ${EPMC_GRACE_MS / 1000} 秒），這次先只用 PubMed 的結果`;
+    else if (!ep.ok) lastSearchNote = 'Europe PMC 這次沒有回應，先只用 PubMed 的結果';
+    else if (!pm.ok) lastSearchNote = 'PubMed 這次沒有回應，先只用 Europe PMC 的結果';
+    return mergeResults(pm.ok ? pm.v : [], ep?.ok ? ep.v : []);
   },
 };
 

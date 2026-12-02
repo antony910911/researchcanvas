@@ -51,7 +51,10 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
     if (!kw) return;
     setBusy(true);
     try {
-      const { paperIds } = await runSearch(source, project.id, text, kw, filters, limit);
+      const t0 = Date.now();
+      const { paperIds, note } = await runSearch(source, project.id, text, kw, filters, limit);
+      const secs = ((Date.now() - t0) / 1000).toFixed(1);
+      toast(`找到 ${paperIds.length} 篇（${secs} 秒）${note ? '。' + note : ''}`);
       const papers = (await db.papers.bulkGet(paperIds)).filter((p): p is Paper => !!p);
       setResults(papers);
       setPicked(new Set(papers.map((p) => p.id)));

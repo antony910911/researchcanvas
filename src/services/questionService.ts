@@ -19,12 +19,15 @@ export async function analyzeQuestion(provider: AIProvider, questionId: ID): Pro
   if (!project) throw new Error('找不到專案');
   const version = project.currentPoolVersion;
 
-  const kw = await runAI<ExtractKeywordsOutput>(provider, q.projectId, {
-    task: 'extract_keywords',
-    input: { text: q.text },
-    validate: validateKeywords,
-  });
-  const terms = [...kw.data.concepts, ...kw.data.synonyms];
+  // 問題文字沒改過就沿用上次的檢索關鍵字，少一次 AI 呼叫（重新對應文獻時快一倍）
+  const reuse = q.keywords.length > 0 && q.keywordsFor === q.text && q.keywordsMock === provider.isMock;
+  const terms = reuse
+    ? q.keywords
+    : await runAI<ExtractKeywordsOutput>(provider, q.projectId, {
+        task: 'extract_keywords',
+        input: { text: q.text },
+        validate: validateKeywords,
+      }).then((kw) => [...kw.data.concepts, ...kw.data.synonyms]);
 
   const { chunks, papers } = await poolChunks(q.projectId, version);
   const purposes = q.purposes.map((p) => p.purpose);
@@ -64,6 +67,8 @@ export async function analyzeQuestion(provider: AIProvider, questionId: ID): Pro
   const needsCheck = answer.claims.some((c) => c.status !== 'ok');
   await updateQuestion(questionId, {
     keywords: terms,
+    keywordsFor: q.text,
+    keywordsMock: provider.isMock,
     reviewStatus: q.reviewStatus === 'verified' ? 'needs_check' : needsCheck ? 'needs_check' : 'in_review',
   });
   return answer;

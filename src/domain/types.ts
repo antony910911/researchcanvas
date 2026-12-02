@@ -115,6 +115,9 @@ export interface Question extends Base {
   y: number;
   purposes: PurposeTag[];
   keywords: string[];
+  /** keywords 是根據哪段問題文字萃取的（文字沒變就沿用，省一次 AI 呼叫） */
+  keywordsFor?: string;
+  keywordsMock?: boolean;
   userNotes: string;
   reviewStatus: ReviewStatus;
   latestAnswerId: ID | null;

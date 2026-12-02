@@ -1,5 +1,5 @@
 import { purposeDef } from '../domain/purposes';
-import type { Answer, Chunk, Edge, ID, ModelRun, Paper, PoolEntry, Project, Question, SearchRun } from '../domain/types';
+import type { Answer, ChatImport, Chunk, Edge, ID, ModelRun, Paper, PoolEntry, Project, Question, SearchRun } from '../domain/types';
 import { db } from './db';
 
 export const EXPORT_FORMAT = 'research-canvas-export';
@@ -18,6 +18,7 @@ export interface ExportBundle {
   answers: Answer[];
   edges: Edge[];
   modelRuns: ModelRun[];
+  imports?: ChatImport[];
 }
 
 export async function exportProject(projectId: ID): Promise<ExportBundle> {
@@ -32,11 +33,12 @@ export async function exportProject(projectId: ID): Promise<ExportBundle> {
   const answers = await db.answers.where('questionId').anyOf(questions.map((q) => q.id)).toArray();
   const edges = await db.edges.where('projectId').equals(projectId).toArray();
   const modelRuns = await db.modelRuns.where('projectId').equals(projectId).toArray();
+  const imports = await db.imports.where('projectId').equals(projectId).toArray();
   return {
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
-    project, searchRuns, poolEntries, papers, chunks, questions, answers, edges, modelRuns,
+    project, searchRuns, poolEntries, papers, chunks, questions, answers, edges, modelRuns, imports,
   };
 }
 
@@ -44,7 +46,7 @@ export async function importProject(raw: unknown): Promise<Project> {
   const b = raw as ExportBundle;
   if (!b || b.format !== EXPORT_FORMAT) throw new Error('不是 Research Canvas 匯出檔');
   if (b.version > EXPORT_VERSION) throw new Error(`匯出檔版本 ${b.version} 比本程式新，請先更新`);
-  await db.transaction('rw', [db.projects, db.searchRuns, db.poolEntries, db.papers, db.chunks, db.questions, db.answers, db.edges, db.modelRuns], async () => {
+  await db.transaction('rw', [db.projects, db.searchRuns, db.poolEntries, db.papers, db.chunks, db.questions, db.answers, db.edges, db.modelRuns, db.imports], async () => {
     await db.projects.put(b.project);
     await db.searchRuns.bulkPut(b.searchRuns);
     await db.poolEntries.bulkPut(b.poolEntries);
@@ -54,11 +56,20 @@ export async function importProject(raw: unknown): Promise<Project> {
     await db.answers.bulkPut(b.answers);
     await db.edges.bulkPut(b.edges);
     await db.modelRuns.bulkPut(b.modelRuns);
+    if (b.imports) await db.imports.bulkPut(b.imports);
   });
   return b.project;
 }
 
 const KIND_LABEL = { fact: '事實', author_interpretation: '作者解釋', ai_inference: 'AI 推論' } as const;
+const VERDICT_LABEL = {
+  pending: '尚未核實', passage_full_text: '全文中找到相關段落', passage_abstract: '僅摘要核實',
+  no_passage: '原文未見相關段落', refs_not_found: '引用文獻找不到', no_citation: 'ChatGPT 未提供出處',
+} as const;
+const REF_LABEL = {
+  pending: '尚未核實', verified: '已找到・書目一致', mismatch: '已找到・書目不一致',
+  not_found: '找不到・可能虛構', unverifiable: '資訊不足', error: '查詢失敗',
+} as const;
 const STATUS_LABEL = { ok: '證據已比對', insufficient_evidence: '證據不足', needs_check: '待查核' } as const;
 
 export function toMarkdown(b: ExportBundle): string {
@@ -98,6 +109,21 @@ export function toMarkdown(b: ExportBundle): string {
       }
       if (a.gaps.length) L.push('', '#### 缺口', '', ...a.gaps.map((g) => `- ${g}`));
       if (a.limitations.length) L.push('', '#### 限制', '', ...a.limitations.map((g) => `- ${g}`));
+      L.push('');
+    }
+    if (q.importCheck) {
+      const ic = q.importCheck;
+      const refNo = new Map(ic.refs.map((r, i) => [r.id, i + 1]));
+      L.push('### ChatGPT 回答核實（規則拆分）', '');
+      for (const c of ic.claims) {
+        L.push(`- **${VERDICT_LABEL[c.verdict]}**｜${c.text} ${c.refIds.map((id) => `[R${refNo.get(id)}]`).join('')}`);
+        if (c.evidence) L.push(`  > ${c.evidence.quote}（${c.evidence.textScope === 'full_text' ? '全文' : '僅摘要'}）`);
+      }
+      L.push('', '#### 引用文獻', '');
+      ic.refs.forEach((r, i) => {
+        L.push(`- [R${i + 1}] **${REF_LABEL[r.status]}**｜${r.raw}`);
+        r.diffs.forEach((d) => L.push(`  - ${d}`));
+      });
       L.push('');
     }
     if (q.userNotes.trim()) L.push('### 我的理解', '', q.userNotes, '');

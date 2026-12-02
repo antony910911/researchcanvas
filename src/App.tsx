@@ -8,6 +8,7 @@ import Overview from './components/Overview';
 import PoolPanel from './components/PoolPanel';
 import SettingsDialog from './components/SettingsDialog';
 import TopicDialog from './components/TopicDialog';
+import ImportDialog from './components/ImportDialog';
 import { download, ToastProvider, useToast } from './components/ui';
 import { PaperViewerProvider } from './components/PaperViewer';
 import { fetchFullTextForPool } from './services/fulltextService';
@@ -33,6 +34,7 @@ function Workspace() {
   const [rightOpen, setRightOpen] = useState(!isNarrow());
   const [topicOpen, setTopicOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ftProgress, setFtProgress] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -153,6 +155,9 @@ function Workspace() {
         </select>
         <button className="btn" onClick={newProject}>＋ 專案</button>
         <button className="btn" onClick={() => setTopicOpen(true)} disabled={!project}>主題與檢索</button>
+        <button className="btn" onClick={() => setImportOpen(true)} disabled={!project} title="把 ChatGPT 對話拆成便利貼，並核實其中引用的文獻">
+          匯入 ChatGPT
+        </button>
         <button className="btn" onClick={classify} disabled={!project || busy} title="縱觀整個白板，歸納每張便利貼的研究目的">
           歸納目的
         </button>
@@ -212,6 +217,9 @@ function Workspace() {
         <TopicDialog project={project} onClose={() => setTopicOpen(false)} onAdded={(ids) => fetchFullTexts(ids)} />
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      {importOpen && project && (
+        <ImportDialog project={project} onClose={() => setImportOpen(false)} onDone={(id) => id && selectQuestion(id)} />
+      )}
     </div>
   );
 }

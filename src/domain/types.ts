@@ -18,7 +18,7 @@ export interface Project extends Base {
   poolLocked: boolean;
 }
 
-export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'pubmed+europepmc' | 'pdf';
+export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'pubmed+europepmc' | 'crossref' | 'pdf';
 
 export interface KeywordSet {
   concepts: string[];
@@ -114,6 +114,8 @@ export interface Question extends Base {
   userNotes: string;
   reviewStatus: ReviewStatus;
   latestAnswerId: ID | null;
+  /** 由 ChatGPT 對話匯入的卡片才有 */
+  importCheck?: ImportCheck;
 }
 
 export type ClaimKind = 'fact' | 'author_interpretation' | 'ai_inference';
@@ -197,3 +199,67 @@ export const uid = (): ID =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+// ---------------- ChatGPT 對話匯入（M1.5） ----------------
+
+export interface ChatImport extends Base {
+  projectId: ID;
+  source: 'chatgpt';
+  format: 'export_json' | 'pasted_text';
+  title: string;
+  /** 原始對話全文（逐字保存，不改寫） */
+  rawText: string;
+  conversationCreatedAt: number | null;
+}
+
+export type RefStatus = 'pending' | 'verified' | 'mismatch' | 'not_found' | 'unverifiable' | 'error';
+
+export interface ImportedRef {
+  id: ID;
+  /** ChatGPT 原文中的書目字串 */
+  raw: string;
+  doi?: string;
+  pmid?: string;
+  pmcid?: string;
+  title?: string;
+  year?: number;
+  firstAuthor?: string;
+  number?: number;
+  status: RefStatus;
+  foundIn: 'pubmed' | 'europepmc' | 'crossref' | null;
+  diffs: string[];
+  note: string;
+  /** 找到時，對應文獻池中的文獻 */
+  paperId: ID | null;
+}
+
+export type ClaimVerdict =
+  | 'pending'
+  | 'passage_full_text' // 在全文中找到相關段落
+  | 'passage_abstract' // 只在摘要中找到相關段落
+  | 'no_passage' // 引用文獻存在，但原文未見相關段落
+  | 'refs_not_found' // 引用的文獻都找不到或可能虛構
+  | 'no_citation'; // ChatGPT 沒有為這句話提供出處
+
+export interface ImportedClaim {
+  id: ID;
+  /** ChatGPT 原句（逐字） */
+  text: string;
+  refIds: ID[];
+  /** cited = 句中明確引用；answer = 句中沒標出處，改在整段回答所列文獻中比對 */
+  scope: 'cited' | 'answer' | 'none';
+  verdict: ClaimVerdict;
+  evidence: Evidence | null;
+  /** 關鍵字重疊比例（0–1），只代表字面相關，不代表支持 */
+  matchScore: number;
+}
+
+export interface ImportCheck {
+  importId: ID;
+  pairIndex: number;
+  answerText: string;
+  splitMethod: 'rules';
+  refs: ImportedRef[];
+  claims: ImportedClaim[];
+  checkedAt: number | null;
+}

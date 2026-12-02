@@ -31,7 +31,7 @@ export async function updateProject(id: ID, patch: Partial<Project>) {
 }
 
 export async function deleteProject(id: ID) {
-  await db.transaction('rw', [db.projects, db.searchRuns, db.poolEntries, db.questions, db.answers, db.edges, db.modelRuns], async () => {
+  await db.transaction('rw', [db.projects, db.searchRuns, db.poolEntries, db.questions, db.answers, db.edges, db.modelRuns, db.imports], async () => {
     const qs = await db.questions.where('projectId').equals(id).primaryKeys();
     await db.answers.where('questionId').anyOf(qs).delete();
     await db.questions.where('projectId').equals(id).delete();
@@ -39,6 +39,7 @@ export async function deleteProject(id: ID) {
     await db.poolEntries.where('projectId').equals(id).delete();
     await db.searchRuns.where('projectId').equals(id).delete();
     await db.modelRuns.where('projectId').equals(id).delete();
+    await db.imports.where('projectId').equals(id).delete();
     await db.projects.delete(id);
   });
 }

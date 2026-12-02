@@ -75,6 +75,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 /* ---------- layout ---------- */
 .app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100%; overflow: hidden; }
+/* 明確指定列：沒有 MOCK 橫幅（使用真的 AI）時，白板也固定在填滿剩下高度的那一列，不會跟著側欄內容變長變短 */
+.app > .mock-banner { grid-row: 1; }
+.app > .topbar { grid-row: 2; }
+.app > .main { grid-row: 3; }
 /* 固定在視窗上：iPhone／iPad Safari 的網址列收合、鍵盤或選單開合時，白板高度不會跟著跳；也避免整頁被拖動 */
 @media (pointer: coarse) { .app { position: fixed; inset: 0; height: auto; } }
 .mock-banner {

@@ -92,3 +92,38 @@ export async function classifyAll(provider: AIProvider, projectId: ID): Promise<
   }
   return n;
 }
+
+/** 哪些便利貼需要（重新）在文獻池中找答案：還沒回答過，或答案用的是舊版文獻池 */
+export async function notesNeedingAnswer(projectId: ID): Promise<{ todo: ID[]; total: number }> {
+  const project = await db.projects.get(projectId);
+  const qs = (await db.questions.where('projectId').equals(projectId).toArray()).filter((q) => q.text.trim());
+  const latest = await db.answers.bulkGet(qs.map((q) => q.latestAnswerId ?? ''));
+  const todo = qs.filter((_q, i) => !latest[i] || latest[i]!.poolVersion < (project?.currentPoolVersion ?? 1)).map((q) => q.id);
+  return { todo, total: qs.length };
+}
+
+/**
+ * 一次讓多張便利貼在文獻池中檢索並回答（依序執行，避免超過免費額度）。
+ * 單張失敗不會中斷其他張，最後回報失敗的數量。
+ */
+export async function answerMany(
+  provider: AIProvider,
+  questionIds: ID[],
+  onProgress?: (done: number, total: number) => void,
+  signal?: { cancelled: boolean },
+): Promise<{ ok: number; failed: { id: ID; error: string }[] }> {
+  let ok = 0;
+  const failed: { id: ID; error: string }[] = [];
+  for (let i = 0; i < questionIds.length; i++) {
+    if (signal?.cancelled) break;
+    onProgress?.(i, questionIds.length);
+    try {
+      await analyzeQuestion(provider, questionIds[i]);
+      ok++;
+    } catch (e) {
+      failed.push({ id: questionIds[i], error: (e as Error).message });
+    }
+  }
+  onProgress?.(questionIds.length, questionIds.length);
+  return { ok, failed };
+}

@@ -1,6 +1,6 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getActiveProvider } from './ai/registry';
 import Canvas from './components/Canvas';
 import EvidencePanel from './components/EvidencePanel';
@@ -15,6 +15,7 @@ import { fetchFullTextForPool } from './services/fulltextService';
 import { db } from './db/db';
 import { exportProject, importProject, toMarkdown } from './db/exporter';
 import { createProject, deleteProject } from './db/repo';
+import { undoable } from './db/history';
 import { createDemoProject } from './mock/seed';
 import { classifyAll } from './services/questionService';
 import { startAutoSync, useSyncState, type SyncState } from './sync/auto';
@@ -68,6 +69,8 @@ function Workspace() {
 
   useEffect(() => setSelectedQ(null), [projectId]);
 
+  const openTopic = useCallback(() => setTopicOpen(true), []);
+
   const selectQuestion = (id: string | null) => {
     setSelectedQ(id);
     if (id && isNarrow()) setRightOpen(true);
@@ -96,7 +99,7 @@ function Workspace() {
     if (!project) return;
     setBusy(true);
     try {
-      const n = await classifyAll(provider, project.id);
+      const n = await undoable(project.id, '歸納目的', () => classifyAll(provider, project.id));
       toast(`已歸納 ${n} 張便利貼的研究目的${provider.isMock ? '（MOCK 規則式）' : ''}；手動設定的標籤不會被覆寫`);
       setSelectedQ(null);
       setRightOpen(true);
@@ -214,7 +217,7 @@ function Workspace() {
         {leftOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setLeftOpen(false)} />}
         <aside className="panel left">
           {project ? (
-            <PoolPanel project={project} onOpenTopic={() => setTopicOpen(true)} onDeleteProject={removeProject} onFetchFullText={() => fetchFullTexts()} ftProgress={ftProgress} />
+            <PoolPanel project={project} onSelectNote={selectQuestion} onOpenTopic={() => setTopicOpen(true)} onDeleteProject={removeProject} onFetchFullText={() => fetchFullTexts()} ftProgress={ftProgress} />
           ) : (
             <div className="section muted">尚未選擇專案</div>
           )}
@@ -222,7 +225,7 @@ function Workspace() {
 
         <div className="canvas-wrap">
           {project ? (
-            <Canvas projectId={project.id} selected={selectedQ} onSelect={selectQuestion} />
+            <Canvas project={project} selected={selectedQ} onSelect={selectQuestion} onOpenTopic={openTopic} />
           ) : (
             <div className="empty-state">
               <div className="empty-card stack">

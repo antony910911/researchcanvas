@@ -16,6 +16,10 @@ export interface Project extends Base {
   currentPoolVersion: number;
   /** 鎖定後，新增文獻會建立新的池版本 */
   poolLocked: boolean;
+  /** 研究主題便利貼在白板上的位置與寬度（使用者拖過才有） */
+  topicX?: number;
+  topicY?: number;
+  topicW?: number;
 }
 
 export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'pubmed+europepmc' | 'crossref' | 'pdf';

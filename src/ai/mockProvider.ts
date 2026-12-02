@@ -10,6 +10,10 @@ import type {
   ClassifyOutput,
   ExtractKeywordsInput,
   ExtractKeywordsOutput,
+  FollowUpInput,
+  FollowUpOutput,
+  ProposeInput,
+  ProposeOutput,
   StructuredRequest,
   StructuredResult,
 } from './types';
@@ -137,6 +141,33 @@ function answer(input: AnswerInput): AnswerOutput {
   return out;
 }
 
+/** 第一輪問題：用固定模板組問題（不懂語意，只示範流程） */
+const TEMPLATES: Record<Purpose, string[]> = {
+  map: ['目前「{t}」有哪些主要技術路線？', '「{t}」的研究發展到什麼成熟度？', '「{t}」有哪些實際應用案例？'],
+  method: ['做「{t}」需要哪些輸入資料或量測？', '「{t}」常用哪些方法建立與訓練？', '如何驗證「{t}」的準確性？'],
+  number: ['「{t}」目前能達到的準確度是多少？', '「{t}」需要多少資料量？', '導入「{t}」的成本與效益大約多少？'],
+  gap: ['「{t}」還有哪些尚未解決的問題？', '「{t}」為什麼難以跨場域使用？', '「{t}」有哪些尚未被驗證的假說？'],
+};
+
+function propose(input: ProposeInput): ProposeOutput {
+  const t = input.topic.replace(/[？?。]$/, '').slice(0, 30) || '這個主題';
+  const questions = (Object.keys(TEMPLATES) as Purpose[]).flatMap((purpose) =>
+    TEMPLATES[purpose].map((x) => ({ purpose, text: `[MOCK] ${x.replace('{t}', t)}`, why: '[MOCK] 固定模板產生，非真實模型的判斷' })),
+  );
+  return { questions: questions.filter((q) => !input.existing.includes(q.text)) };
+}
+
+function followUp(input: FollowUpInput): FollowUpOutput {
+  const q = input.question.replace(/^\[MOCK\]\s*/, '').replace(/[？?]$/, '');
+  const weak = input.claims.some((c) => c.status !== 'ok');
+  const out: FollowUpOutput['questions'] = [
+    { purpose: 'number', text: `[MOCK] 「${q}」的關鍵數值在什麼條件下量到？`, why: '[MOCK] 模板：追問數值的條件' },
+    { purpose: 'gap', text: `[MOCK] 「${q}」有沒有相反的證據？`, why: '[MOCK] 模板：找相反證據' },
+  ];
+  if (weak || input.gaps.length) out.push({ purpose: 'method', text: `[MOCK] 要怎麼設計實驗補足「${q}」的證據？`, why: '[MOCK] 答案有證據不足或缺口' });
+  return { questions: out.filter((x) => !input.existing.includes(x.text)) };
+}
+
 const est = (v: unknown) => Math.ceil(JSON.stringify(v).length / 4);
 
 export const mockProvider: AIProvider = {
@@ -158,6 +189,12 @@ export const mockProvider: AIProvider = {
         break;
       case 'answer_question':
         raw = answer(req.input as AnswerInput);
+        break;
+      case 'propose_questions':
+        raw = propose(req.input as ProposeInput);
+        break;
+      case 'follow_up':
+        raw = followUp(req.input as FollowUpInput);
         break;
       case 'judge_support':
         throw new Error('Mock 不做語意判斷：請在設定中改用 Gemini 或 Ollama');

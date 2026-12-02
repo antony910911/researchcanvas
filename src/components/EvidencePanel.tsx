@@ -11,6 +11,8 @@ import { analyzeQuestion } from '../services/questionService';
 import { useOpenPaper } from './PaperViewer';
 import ImportCheckView from './ImportCheckView';
 import NoteSearch from './NoteSearch';
+import { EXPLORE, EXPLORE_ORDER } from './explore';
+import { addFollowUp, suggestFollowUps } from '../services/questionEngine';
 import { Fold, MockBadge, useToast } from './ui';
 
 const KIND: Record<ClaimKind, { label: string; desc: string }> = {
@@ -257,6 +259,21 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
         {q.keywords.length > 0 && (
           <div className="small muted" style={{ marginTop: 8 }}>檢索關鍵字：{q.keywords.join(', ')}</div>
         )}
+        {q.origin && (
+          <div className="small muted" style={{ marginTop: 8 }}>
+            🧭 AI 提出的{q.origin.by === 'ai_follow_up' ? '追問' : '第一輪問題'}{q.origin.isMock ? '（MOCK）' : ''}：{q.origin.why || '—'}
+          </div>
+        )}
+        <div className="explore-row" role="radiogroup" aria-label="探索狀態">
+          <span className="small muted">探索狀態</span>
+          {EXPLORE_ORDER.map((st) => (
+            <button key={st} role="radio" aria-checked={(q.explore ?? 'open') === st}
+              className={'chip explore-chip ' + EXPLORE[st].cls + ((q.explore ?? 'open') === st ? ' on' : '')}
+              title={EXPLORE[st].desc} onClick={() => edit('修改探索狀態', { explore: st })}>
+              {EXPLORE[st].icon} {EXPLORE[st].label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <Fold id="ev.meta" title={<>顏色與研究目的 <span className="muted" style={{ fontWeight: 600 }}>· {q.purposes.length ? q.purposes.map((t) => PURPOSES.find((p) => p.id === t.purpose)!.label).join('、') : '未設定'}</span></>}
@@ -315,6 +332,8 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
 
       {answer && <AnswerView answer={answer} />}
 
+      {answer && answer.id === q.latestAnswerId && <FollowUps q={q} />}
+
       <Fold id="ev.review" defaultOpen title={`我的理解與審核 · ${REVIEW.find((r) => r.id === q.reviewStatus)?.label ?? ''}`}>
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="用自己的話寫下結論、疑問、要回原文確認的地方…" />
         <label className="field" style={{ marginTop: 8 }}>
@@ -325,5 +344,67 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
         </label>
       </Fold>
     </>
+  );
+}
+
+/** 根據答案建議追問：選了才加到白板，並從這張便利貼連線過去 */
+function FollowUps({ q }: { q: Question }) {
+  const toast = useToast();
+  const provider = getActiveProvider();
+  const [busy, setBusy] = useState(false);
+  const cached = q.followUps?.answerId === q.latestAnswerId ? q.followUps : null;
+  const children = useLiveQuery(() => db.questions.where('projectId').equals(q.projectId).filter((x) => x.origin?.parentId === q.id).toArray(), [q.id]);
+  const added = new Set(children?.map((c) => c.text));
+
+  const ask = async (force = false) => {
+    setBusy(true);
+    try {
+      await suggestFollowUps(provider, q.id, force);
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const add = async (i: number) => {
+    const s = cached!.items[i];
+    await undoable(q.projectId, '加入追問', () => addFollowUp(q.id, s));
+    toast('已加到白板，從這張便利貼連了一條線過去');
+  };
+
+  return (
+    <Fold id="ev.followups" defaultOpen title={`💡 下一步可以問什麼${cached ? `（${cached.items.length}）` : ''}`}
+      extra={cached?.isMock ? <MockBadge title="Mock provider 用模板產生" /> : undefined}>
+      {!cached ? (
+        <>
+          <div className="small muted" style={{ marginBottom: 8 }}>
+            依這個答案裡還不清楚、證據不足或值得深入的地方，請 AI 提出 2–3 個追問，讓問題從廣泛逐步收斂到可以驗證的具體問題。用 1 次 AI 呼叫。
+          </div>
+          <button className="btn small" onClick={() => ask()} disabled={busy}>{busy ? '思考中…' : '建議追問'}{provider.isMock ? '（MOCK）' : ''}</button>
+        </>
+      ) : (
+        <>
+          {cached.items.map((s, i) => {
+            const done = added.has(s.text);
+            return (
+              <div key={i} className="followup">
+                <div className="grow">
+                  <div>
+                    <span className={`ptag p-${s.purpose}`} style={{ marginRight: 6 }}>{PURPOSES.find((p) => p.id === s.purpose)?.label}</span>
+                    {s.text}
+                  </div>
+                  {s.why && <div className="small muted">💭 {s.why}</div>}
+                </div>
+                <button className="btn small" onClick={() => add(i)} disabled={done}>{done ? '已加入' : '＋ 加到白板'}</button>
+              </div>
+            );
+          })}
+          <div className="row" style={{ marginTop: 6 }}>
+            <span className="small muted grow">追問是 AI 的建議，不是結論；選了才會加到白板。</span>
+            <button className="btn ghost small" onClick={() => ask(true)} disabled={busy}>{busy ? '思考中…' : '換一批'}</button>
+          </div>
+        </>
+      )}
+    </Fold>
   );
 }

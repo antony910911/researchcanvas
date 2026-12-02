@@ -22,6 +22,8 @@ export interface Project extends Base {
   topicX?: number;
   topicY?: number;
   topicW?: number;
+  /** 研究目的（想用這個研究做什麼），問題引擎產生第一輪問題時使用 */
+  aim?: string;
 }
 
 export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'pubmed+europepmc' | 'crossref' | 'pdf';
@@ -114,6 +116,17 @@ export interface PurposeTag {
 
 export type ReviewStatus = 'unreviewed' | 'in_review' | 'verified' | 'needs_check';
 
+/** 探索狀態：不是每個問題都要有答案，可以標記先停在這裡 */
+export type ExploreStatus = 'open' | 'confirmed' | 'insufficient' | 'to_verify' | 'dropped';
+
+/** AI 提出的問題建議（還沒放上白板，或追問建議） */
+export interface QuestionSuggestion {
+  text: string;
+  purpose: Purpose;
+  /** 為什麼值得問（AI 的理由，屬於 AI 推論） */
+  why: string;
+}
+
 export interface Question extends Base {
   projectId: ID;
   text: string;
@@ -136,6 +149,12 @@ export interface Question extends Base {
   /** 便利貼大小（使用者拉過才有） */
   w?: number;
   h?: number;
+  /** 探索狀態（未設定＝尚未探索） */
+  explore?: ExploreStatus;
+  /** 這張便利貼是 AI 提出的問題：第一輪或追問 */
+  origin?: { by: 'ai_first_round' | 'ai_follow_up'; why: string; isMock: boolean; parentId?: ID };
+  /** 根據某個答案產生的追問建議（同一個答案只問一次 AI） */
+  followUps?: { answerId: ID; items: QuestionSuggestion[]; isMock: boolean };
 }
 
 export type ClaimKind = 'fact' | 'author_interpretation' | 'ai_inference';

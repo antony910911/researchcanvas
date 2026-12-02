@@ -1,6 +1,6 @@
 // 各任務的提示詞。所有任務都要求只輸出 JSON，並由 validate.ts 驗證；證據引文再由證據閘門逐字比對。
 import { PURPOSES } from '../domain/purposes';
-import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, JudgeInput } from './types';
+import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, FollowUpInput, JudgeInput, ProposeInput } from './types';
 
 export interface Prompt {
   system: string;
@@ -89,6 +89,56 @@ ${passagesBlock(j.passages)}
 - rationale：一到兩句繁體中文，具體指出一致或不一致之處
 
 輸出格式：{"verdict": "supports"|"partial"|"contradicts"|"unrelated", "chunkId": "..."|null, "quote": "..."|null, "rationale": "..."}`,
+      };
+    }
+    case 'propose_questions': {
+      const a = input as ProposeInput;
+      const defs = PURPOSES.map((p) => `- ${p.id}（${p.label}）：${p.hint}。完成標準：${p.done}`).join('\n');
+      const papers = a.papers.length
+        ? a.papers.map((p, i) => `${i + 1}. ${p.title}${p.year ? `（${p.year}）` : ''}${p.snippet ? `：${p.snippet}` : ''}`).join('\n')
+        : '（尚未檢索到文獻）';
+      return {
+        system: COMMON,
+        user: `你是研究顧問。使用者剛進入一個研究題目，請幫他提出「第一輪研究問題」，讓他知道應該先弄清楚什麼。
+研究主題：${a.topic}
+研究目的：${a.aim || '未填'}
+
+初步檢索到的文獻（只用來了解這個領域有哪些子題與用語，不可當作答案）：
+${papers}
+
+四種研究目的：
+${defs}
+
+規則：
+1. 每種目的提出 3 到 4 個問題，共 12 到 16 個。用繁體中文，一個問題一句話，具體、可以拿文獻回答。
+2. 問題只是問題：不要在問題裡放答案、數字或結論，也不要假設某個結果已經成立。
+3. 專有名詞與縮寫照主題的用法（例如 VFA 是揮發性脂肪酸）。
+4. why 用一句話說明這個問題為什麼重要，這是你的推論。
+5. 不要和白板上已經有的問題重複：${a.existing.length ? a.existing.join('；') : '（目前沒有）'}
+
+輸出格式：{"questions": [{"purpose": "map"|"method"|"number"|"gap", "text": "問題", "why": "一句理由"}]}`,
+      };
+    }
+    case 'follow_up': {
+      const f = input as FollowUpInput;
+      const claims = f.claims.map((c) => `- [${c.kind}${c.status !== 'ok' ? '，' + c.status : ''}] ${c.text}`).join('\n') || '（沒有結論）';
+      return {
+        system: COMMON,
+        user: `根據一個研究問題目前的答案，提出 2 到 3 個值得繼續追問的問題，讓研究從廣泛探索逐步收斂到可驗證的具體問題。
+研究主題：${f.topic || '未填'}
+原本的問題：${f.question}
+目前答案的結論（括號內是結論類型與證據狀態）：
+${claims}
+答案指出的缺口：${f.gaps.join('；') || '（無）'}
+
+規則：
+1. 追問要從答案裡「還不清楚、證據不足、互相矛盾或值得深入」的地方出發，比原問題更具體。
+2. 用繁體中文，一個問題一句話，不要在問題裡放答案。
+3. purpose 選最符合的研究目的：map（建立地圖）、method（找方法）、number（找數字）、gap（找缺口）。
+4. why 用一句話說明從答案的哪一點想到這個追問。
+5. 不要和這些已有的問題重複：${f.existing.join('；') || '（無）'}
+
+輸出格式：{"questions": [{"purpose": "map"|"method"|"number"|"gap", "text": "追問", "why": "一句理由"}]}`,
       };
     }
   }

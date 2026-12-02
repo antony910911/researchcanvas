@@ -32,6 +32,8 @@ import { PURPOSES, purposeDef } from '../domain/purposes';
 import type { Answer, Project, Question } from '../domain/types';
 import { BOARD_COLORS, BOARD_PATTERNS, isDark, nextNoteColor, NOTE_COLORS, setLook, useLook } from '../look/look';
 import { importSummary } from './ImportCheckView';
+import QuestionEngineDialog from './QuestionEngineDialog';
+import { EXPLORE } from './explore';
 
 interface QData extends Record<string, unknown> {
   q: Question;
@@ -45,6 +47,7 @@ interface TData extends Record<string, unknown> {
   answered: number;
   notes: number;
   onOpenTopic: () => void;
+  onAskAI: () => void;
 }
 type QNode = Node<QData, 'question'>;
 type TNode = Node<TData, 'topic'>;
@@ -119,7 +122,7 @@ const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }
         </div>
       </NodeToolbar>
       <div
-        className={'qnode' + (selected ? ' selected' : '') + (isDark(color) ? '' : ' ink-dark')}
+        className={'qnode' + (selected ? ' selected' : '') + (isDark(color) ? '' : ' ink-dark') + (q.explore === 'dropped' ? ' dropped' : '')}
         style={{ ['--note' as string]: color, ['--tilt' as string]: tilt ? `${tiltOf(q.id)}deg` : '0deg' }}
         onDoubleClick={(e) => {
           e.stopPropagation();
@@ -183,6 +186,8 @@ const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }
             !q.importCheck && <span className="badge">尚未對應文獻</span>
           )}
           {q.reviewStatus === 'verified' && <span className="badge solid">人工已審</span>}
+          {q.explore && q.explore !== 'open' && <span className={'badge explore ' + EXPLORE[q.explore].cls} title="探索狀態">{EXPLORE[q.explore].icon} {EXPLORE[q.explore].label}</span>}
+          {q.origin && <span className="badge" title={`AI 提出的${q.origin.by === 'ai_follow_up' ? '追問' : '第一輪問題'}：${q.origin.why}`}>🧭{q.origin.isMock ? ' MOCK' : ''}</span>}
         </div>
       </div>
     </>
@@ -190,7 +195,7 @@ const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }
 });
 
 const TopicNode = memo(function TopicNode({ data, selected }: NodeProps<TNode>) {
-  const { project, papers, answered, notes, onOpenTopic } = data;
+  const { project, papers, answered, notes, onOpenTopic, onAskAI } = data;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(project.topic);
   const save = () => {
@@ -221,6 +226,7 @@ const TopicNode = memo(function TopicNode({ data, selected }: NodeProps<TNode>) 
           <span className="badge">文獻池 v{project.currentPoolVersion} · {papers} 篇</span>
           <span className="badge">{answered}/{notes} 張便利貼已對應文獻</span>
           <span style={{ flex: 1 }} />
+          <button className="btn small nodrag" onClick={onAskAI} title="依主題與研究目的，請 AI 提出第一輪問題">🧭 AI 提問</button>
           <button className="btn small nodrag" onClick={onOpenTopic}>🔍 主題與檢索</button>
         </div>
       </div>
@@ -286,6 +292,7 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
   const wrapRef = useRef<HTMLDivElement>(null);
   const look = useLook();
   const [menu, setMenu] = useState(false);
+  const [qeOpen, setQeOpen] = useState(false);
   const [batch, setBatch] = useState<string | null>(null);
   const batchSignal = useRef<{ cancelled: boolean } | null>(null);
   const hist = useHistory(projectId);
@@ -328,7 +335,7 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
         id: topicId,
         type: 'topic',
         position: tBusy ? tp!.position : topicPos,
-        data: { project, papers: poolCount ?? 0, answered, notes: questions.length, onOpenTopic },
+        data: { project, papers: poolCount ?? 0, answered, notes: questions.length, onOpenTopic, onAskAI: () => setQeOpen(true) },
         selected: selected === topicId,
         deletable: false,
         width: tBusy ? tp!.width : project.topicW ?? TOPIC_W,
@@ -561,13 +568,18 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
           title={batch ? '按一下停止' : '讓每張還沒對應文獻（或文獻池已更新）的便利貼，在文獻池中檢索並回答，答案每句都連回原文'}>
           {batch ?? '📚 對應文獻'}
         </button>
+        <button className="btn" onClick={() => setQeOpen(true)} title="依主題與研究目的，請 AI 提出第一輪問題（建立地圖、找方法、找數字、找缺口）">🧭 AI 提問</button>
         <button className="btn" onClick={arrangeByPurpose} title="依研究目的排成四欄">依目的排列</button>
         <button className="btn" onClick={() => fitView({ padding: 0.2, duration: 300 })} title="看到所有便利貼">全覽</button>
         <button className={'btn' + (menu ? ' on' : '')} onClick={() => setMenu((v) => !v)} title="白板顏色、底紋、便利貼顏色">🎨 白板</button>
       </div>
       {menu && <BoardMenu onClose={() => setMenu(false)} />}
+      {qeOpen && (
+        <QuestionEngineDialog project={project} poolSize={poolCount ?? 0} onClose={() => setQeOpen(false)}
+          onPlaced={() => setTimeout(() => fitView({ padding: 0.2, duration: 300 }), 120)} />
+      )}
       {questions && questions.length === 0 && (
-        <div className="canvas-hint">雙擊白板任何地方新增一張問題便利貼，從主題便利貼下方的圓點拉線連到它</div>
+        <div className="canvas-hint">不知道從哪裡問起？按 <b>🧭 AI 提問</b> 讓 AI 依四種研究目的先提出第一輪問題；或雙擊白板任何地方自己新增一張</div>
       )}
     </div>
   );

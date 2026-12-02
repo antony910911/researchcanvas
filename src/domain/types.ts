@@ -156,7 +156,7 @@ export interface Question extends Base {
   /** 這張便利貼是 AI 提出的問題：第一輪或追問 */
   origin?: { by: 'ai_first_round' | 'ai_follow_up' | 'ai_review' | 'ai_auto'; why: string; isMock: boolean; parentId?: ID; role?: ReviewerId };
   /** 根據某個答案產生的追問建議（同一個答案只問一次 AI） */
-  followUps?: { answerId: ID; items: QuestionSuggestion[]; isMock: boolean };
+  followUps?: { answerId: ID; items: QuestionSuggestion[]; isMock: boolean; /** 換一批之前看過的建議 */ seen?: string[] };
   /** 審查小組的意見（問題、答案與角色都沒變就沿用，不再問 AI） */
   reviews?: { key: string; items: ReviewItem[]; isMock: boolean; at: number };
 }

@@ -137,7 +137,7 @@ ${claims}
 3. purpose 選最符合的研究目的：map（建立地圖）、method（找方法）、number（找數字）、gap（找缺口）。
 4. why 用一句話說明從答案的哪一點想到這個追問。
 5. 不要和這些已有的問題重複：${f.existing.join('；') || '（無）'}
-
+${f.avoid?.length ? `6. 使用者看過下面這些建議，想換一批：請從不同的角度提出新的追問，不要換句話說重複它們：${f.avoid.join('；')}\n` : ''}
 輸出格式：{"questions": [{"purpose": "map"|"method"|"number"|"gap", "text": "追問", "why": "一句理由"}]}`,
       };
     }

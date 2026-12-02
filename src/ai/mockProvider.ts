@@ -167,7 +167,14 @@ function followUp(input: FollowUpInput): FollowUpOutput {
     { purpose: 'gap', text: `[MOCK] 「${q}」有沒有相反的證據？`, why: '[MOCK] 模板：找相反證據' },
   ];
   if (weak || input.gaps.length) out.push({ purpose: 'method', text: `[MOCK] 要怎麼設計實驗補足「${q}」的證據？`, why: '[MOCK] 答案有證據不足或缺口' });
-  return { questions: out.filter((x) => !input.existing.includes(x.text)) };
+  if (input.avoid?.length) {
+    out.push(
+      { purpose: 'map', text: `[MOCK] 「${q}」還有哪些不同的做法？`, why: '[MOCK] 換一批：改從地圖角度' },
+      { purpose: 'method', text: `[MOCK] 「${q}」的關鍵操作參數是什麼？`, why: '[MOCK] 換一批：改從方法角度' },
+    );
+  }
+  const skip = new Set([...input.existing, ...(input.avoid ?? [])]);
+  return { questions: out.filter((x) => !skip.has(x.text)) };
 }
 
 const MOCK_REVIEW: Record<string, { comment: string; purpose: Purpose; ask: (q: string) => string }> = {

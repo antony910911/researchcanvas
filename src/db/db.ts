@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type {
   Answer,
+  ChatImport,
   Chunk,
   Edge,
   ModelRun,
@@ -21,6 +22,7 @@ export class ResearchDB extends Dexie {
   answers!: EntityTable<Answer, 'id'>;
   edges!: EntityTable<Edge, 'id'>;
   modelRuns!: EntityTable<ModelRun, 'id'>;
+  imports!: EntityTable<ChatImport, 'id'>;
 
   constructor(name = 'research-canvas') {
     super(name);
@@ -35,6 +37,8 @@ export class ResearchDB extends Dexie {
       edges: 'id, projectId',
       modelRuns: 'id, projectId, at',
     });
+    // v2（M1.5）：ChatGPT 對話匯入
+    this.version(2).stores({ imports: 'id, projectId' });
   }
 }
 

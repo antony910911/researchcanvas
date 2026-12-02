@@ -22,6 +22,7 @@ import { db } from '../db/db';
 import { addEdge, createQuestion, deleteEdges, deleteQuestion, updateQuestion } from '../db/repo';
 import { PURPOSES, purposeDef } from '../domain/purposes';
 import type { Answer, Question } from '../domain/types';
+import { importSummary } from './ImportCheckView';
 
 interface QData extends Record<string, unknown> {
   q: Question;
@@ -49,6 +50,18 @@ const QuestionNode = memo(function QuestionNode({ data, selected }: NodeProps<QN
           ))}
         </div>
       )}
+      {q.importCheck && (() => {
+        const s = importSummary(q.importCheck);
+        return (
+          <div className="qfoot">
+            <span className="badge">ChatGPT</span>
+            <span className="badge">引用 {q.importCheck.refs.length}</span>
+            {s.verified > 0 && <span className="badge ok">一致 {s.verified}</span>}
+            {s.mismatch > 0 && <span className="badge warn">不符 {s.mismatch}</span>}
+            {s.not_found > 0 && <span className="badge bad">可能虛構 {s.not_found}</span>}
+          </div>
+        );
+      })()}
       <div className="qfoot">
         {answer ? (
           <>
@@ -57,7 +70,7 @@ const QuestionNode = memo(function QuestionNode({ data, selected }: NodeProps<QN
             {answer.isMock && <span className="badge mock">MOCK</span>}
           </>
         ) : (
-          <span className="badge">尚未檢索</span>
+          !q.importCheck && <span className="badge">尚未檢索</span>
         )}
         {q.reviewStatus === 'verified' && <span className="badge solid">人工已審</span>}
       </div>

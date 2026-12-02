@@ -7,6 +7,7 @@ import { PURPOSES } from '../domain/purposes';
 import type { Answer, Chunk, Claim, ClaimKind, Evidence, Paper, Purpose, Question, ReviewStatus } from '../domain/types';
 import { analyzeQuestion } from '../services/questionService';
 import { useOpenPaper } from './PaperViewer';
+import ImportCheckView from './ImportCheckView';
 import { MockBadge, useToast } from './ui';
 
 const KIND: Record<ClaimKind, { label: string; desc: string }> = {
@@ -264,6 +265,8 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
           <div className="small muted" style={{ marginTop: 8 }}>檢索關鍵字：{q.keywords.join(', ')}</div>
         )}
       </div>
+
+      {q.importCheck && <ImportCheckView check={q.importCheck} />}
 
       {answers && answers.length > 1 && (
         <div className="section">

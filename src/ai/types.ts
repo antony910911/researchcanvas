@@ -111,6 +111,8 @@ export interface FollowUpInput {
   claims: { text: string; kind: ClaimKind; status: string }[];
   gaps: string[];
   existing: string[];
+  /** 「換一批」時，上一批（以及更早）的建議，這次要提不同的 */
+  avoid?: string[];
 }
 export interface FollowUpOutput {
   questions: QuestionSuggestion[];

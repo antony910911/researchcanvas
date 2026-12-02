@@ -149,3 +149,20 @@ describe('回答格式寬鬆處理（Gemini 偶爾給的格式）', () => {
     expect(a.gaps).toEqual([]);
   });
 });
+
+describe('追問「換一批」', () => {
+  it('會把看過的建議告訴 AI，換出不同的追問', async () => {
+    const { analyzeQuestion } = await import('../src/services/questionService');
+    const { suggestFollowUps } = await import('../src/services/questionEngine');
+    const p = await projectWithPool();
+    const q = await createQuestion(p.id, 'VFA 監測有哪些方法？', 0, 0);
+    await analyzeQuestion(mockProvider, q.id);
+    const first = (await suggestFollowUps(mockProvider, q.id)).map((x) => x.text);
+    const second = (await suggestFollowUps(mockProvider, q.id, true)).map((x) => x.text);
+    expect(second.length).toBeGreaterThan(0);
+    expect(second.some((t) => first.includes(t))).toBe(false);
+    const pr = buildPrompt('follow_up', { topic: '', question: 'Q', claims: [], gaps: [], existing: [], avoid: ['舊建議'] });
+    expect(pr.user).toContain('想換一批');
+    expect(pr.user).toContain('舊建議');
+  });
+});

@@ -123,10 +123,13 @@ export async function suggestFollowUps(provider: AIProvider, questionId: ID, for
       claims: answer.claims.map((c) => ({ text: c.text, kind: c.kind, status: c.status })),
       gaps: [...answer.gaps, ...answer.limitations].slice(0, 8),
       existing,
+      // 換一批：AI 設定成每次輸出一樣（temperature 0），所以要明確告訴它避開看過的建議，否則會原樣再給一次
+      avoid: force && q.followUps?.answerId === answer.id ? [...(q.followUps.seen ?? []), ...q.followUps.items.map((x) => x.text)].slice(-15) : undefined,
     },
     validate: validateFollowUp,
   });
-  await updateQuestion(q.id, { followUps: { answerId: answer.id, items: res.data.questions, isMock: res.isMock } });
+  const seen = force && q.followUps?.answerId === answer.id ? [...(q.followUps.seen ?? []), ...q.followUps.items.map((x) => x.text)].slice(-15) : [];
+  await updateQuestion(q.id, { followUps: { answerId: answer.id, items: res.data.questions, isMock: res.isMock, seen } });
   return res.data.questions;
 }
 

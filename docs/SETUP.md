@@ -1,44 +1,74 @@
 # 架設說明
 
-本工具是純靜態網站（PWA），**不需要伺服器、資料庫或付費服務**。
-部署一次後，iPad、Mac、Windows 都用同一個網址開啟。
+本工具由兩部分組成，全部放在**你自己的 Cloudflare 帳號、免費方案**內：
 
-- 正式網址（部署後）：**https://antony910911.github.io/researchcanvas/**
-- 使用說明：[GUIDE.md](GUIDE.md)
+| 部分 | 網址（部署後） | 內容 |
+|---|---|---|
+| App | `https://researchcanvas.<你的子網域>.workers.dev` | 研究工作台本體＋跨裝置同步 API（Worker＋D1 資料庫） |
+| 說明書 | `https://researchcanvas-docs.<你的子網域>.workers.dev` | 本說明與[使用說明](GUIDE.md) |
+
+`<你的子網域>` 是你 Cloudflare 帳號的 workers.dev 子網域（Grabit 用的同一個）。想換成自己的網域見[第 6 節](#6-自訂網域選用)。
+
+之後每次合併 PR，GitHub 會自動測試、建置並部署這兩個網址，不用再手動操作。
 
 目錄
 
-1. [部署到 GitHub Pages（一次性）](#1-部署到-github-pages一次性)
-2. [安裝到 iPad／Mac／Windows](#2-安裝到-ipadmacwindows)
-3. [設定 AI：Gemini 免費金鑰](#3-設定-aigemini-免費金鑰)
-4. [設定 AI：Ollama（Mac／Windows 本機）](#4-設定-aiollamamacwindows-本機)
-5. [iPad 用 Ollama](#ipad-用-ollama)
-6. [資料與備份](#6-資料與備份)
-7. [疑難排解](#7-疑難排解)
-8. [其他部署方式](#8-其他部署方式)
+
+- [1. 第一次部署（一次性）](#1-第一次部署一次性)
+- [2. 安裝到 iPad／Mac／Windows](#2-安裝到-ipadmacwindows)
+- [3. 開啟跨裝置同步](#3-開啟跨裝置同步)
+- [4. 設定 AI：Gemini 免費金鑰](#4-設定-aigemini-免費金鑰)
+- [5. 設定 AI：Ollama（Mac／Windows 本機）](#5-設定-aiollamamacwindows-本機)
+- [iPad 用 Ollama](#ipad-用-ollama)
+- [6. 自訂網域（選用）](#6-自訂網域選用)
+- [7. 加一層登入保護（選用）](#7-加一層登入保護選用)
+- [8. 資料、備份與免費額度](#8-資料備份與免費額度)
+- [9. 疑難排解](#9-疑難排解)
 
 ---
 
-## 1. 部署到 GitHub Pages（一次性）
+## 1. 第一次部署（一次性）
 
-repo 已附自動部署設定（`.github/workflows/deploy.yml`）：每次合併到 `main`，GitHub 會自動跑測試、建置並更新網站。
-公開 repo 使用 GitHub Pages 免費。
+約 5 分鐘。你需要做的是：建立一把 Cloudflare API Token，把它和帳號 ID 存到 GitHub，然後按一次部署。
+D1 資料庫、資料表、兩個 Worker 都由部署流程自動建立。
 
-**你只需要做一次：**
+### 1.1 建立 Cloudflare API Token
 
-1. 打開 repo 的 **Settings → Pages**：<https://github.com/antony910911/researchcanvas/settings/pages>
-2. 在 **Build and deployment → Source** 選 **GitHub Actions**（不用按儲存，選了就生效）。
-3. 到 **Actions** 分頁 → 左側選 **Deploy to GitHub Pages** → 右上 **Run workflow** → **Run workflow**。
-   （之後每次合併 PR 都會自動部署，不用再手動按。）
-4. 約 1–2 分鐘後，綠色勾勾出現，打開 <https://antony910911.github.io/researchcanvas/>。
+1. 登入 Cloudflare → 右上角頭像 → **My Profile** → 左側 **API Tokens**（或直接開 <https://dash.cloudflare.com/profile/api-tokens>）。
+2. 按 **Create Token** → 在 **Edit Cloudflare Workers** 那一列按 **Use template**。
+3. 在 **Permissions** 最下面按 **+ Add more**，加一列：**Account** ｜ **D1** ｜ **Edit**。
+4. **Account Resources**：選 **Include** ｜ 你的帳號。
+   **Zone Resources**：選 **Include** ｜ **All zones**（之後要用自訂網域才需要；不用也可選特定網域）。
+5. 按 **Continue to summary** → **Create Token**，**複製 Token**（只會顯示這一次）。
 
-> 如果第 3 步之前已經有一次失敗的部署（因為 Pages 還沒開），重新 Run workflow 即可。
+### 1.2 找到 Account ID
+
+Cloudflare 首頁 → 左側 **Workers & Pages** → 右側欄位 **Account ID** → 複製。
+（或網址列 `dash.cloudflare.com/` 後面那串 32 碼英數字。）
+
+### 1.3 存到 GitHub
+
+1. 打開 <https://github.com/antony910911/researchcanvas/settings/secrets/actions>。
+2. 按 **New repository secret**，新增兩個：
+
+   | Name | Secret |
+   |---|---|
+   | `CLOUDFLARE_API_TOKEN` | 1.1 複製的 Token |
+   | `CLOUDFLARE_ACCOUNT_ID` | 1.2 複製的 Account ID |
+
+### 1.4 部署
+
+1. 打開 <https://github.com/antony910911/researchcanvas/actions/workflows/deploy.yml>。
+2. 按右側 **Run workflow** → **Run workflow**。
+3. 約 2–3 分鐘後出現綠色勾勾。點進該次執行，頁面下方的 **Summary** 會列出 App 與說明書的網址。
+
+> 也可以在 Cloudflare → **Workers & Pages** 看到 `researchcanvas`（App）與 `researchcanvas-docs`（說明書），以及 **Storage & Databases → D1** 裡的 `researchcanvas` 資料庫。
 
 ---
 
 ## 2. 安裝到 iPad／Mac／Windows
 
-開啟網址後「加入主畫面／安裝」，就會像 App 一樣全螢幕開啟，也能離線打開（文獻搜尋與 AI 仍需網路）。
+開啟 App 網址後「加入主畫面／安裝」，就會像 App 一樣全螢幕開啟，也能離線打開（文獻搜尋、AI 與同步需要網路）。
 
 | 裝置 | 步驟 |
 |---|---|
@@ -50,13 +80,64 @@ repo 已附自動部署設定（`.github/workflows/deploy.yml`）：每次合併
 
 ---
 
-## 3. 設定 AI：Gemini 免費金鑰
+## 3. 開啟跨裝置同步
+
+研究資料平常存在每台裝置自己的瀏覽器裡（離線也能用），開啟同步後會在連上網路時自動與你的 Cloudflare D1 上傳／下載。
+兩台裝置改到同一筆資料時，**以最後修改的為準**。
+
+同步用一把「同步金鑰」辨識你（像是只有你知道的長密碼），不需要另外註冊帳號。
+
+### 3.1 第一台裝置：產生金鑰
+
+1. 開 App → **設定** → **跨裝置同步** → 按 **產生新金鑰（第一台裝置）** → **複製金鑰**。
+2. 先把金鑰存到密碼管理工具（例如 iCloud 鑰匙圈的「密碼」App），之後其他裝置要用。
+
+### 3.2 把金鑰存到 Cloudflare
+
+1. Cloudflare → **Workers & Pages** → 點 **researchcanvas** → 上方 **Settings** → **Variables and Secrets** → **+ Add**。
+2. **Type** 選 **Secret**；**Variable name** 填 `SYNC_TOKENS`；**Value** 填 `antony:` 加上金鑰，例如：
+
+   ```text
+   antony:Xb3k...（你的金鑰）
+   ```
+
+   （冒號前是名稱，只用來分開不同人的資料；也可以只填金鑰本身。）
+3. 按 **Deploy**（或 Save and deploy）。
+
+> 要讓別人也用（各自的資料互不相通）：Value 用逗號分開多組，例如 `antony:金鑰A,lab:金鑰B`。
+
+### 3.3 開啟
+
+1. 回到 App 設定，按 **連線測試** → 出現「連線成功」。
+2. 勾選 **開啟跨裝置同步**。頂列會出現「☁ 已同步 hh:mm」。
+   第一次會把這台裝置的所有資料上傳，資料多時需要一點時間。
+
+### 3.4 其他裝置
+
+開 App → 設定 → 跨裝置同步 → 貼上**同一把金鑰** → 連線測試 → 勾選開啟。
+第一次會下載所有資料，完成後兩邊內容一致。
+
+### 同步的時機與狀態
+
+- 開啟 App、回到前景、恢復網路、修改後約 4 秒、以及每分鐘一次。也可以按設定裡的 **立即同步**。
+- 頂列狀態：**☁ 已同步**（綠）、**☁ 同步中…**、**☁ 離線**（修改先存本機，連線後自動補上）、**☁ 同步失敗**（滑鼠移上去或點開設定看原因）。
+
+### 安全
+
+- 同步金鑰等同密碼：拿到的人可以讀寫你的研究資料。請用 AirDrop 或密碼管理工具傳到其他裝置。
+- 金鑰外流時：產生新金鑰 → 更新 Cloudflare 的 `SYNC_TOKENS` → 每台裝置換成新金鑰。換金鑰後會重新完整同步一次（資料不會遺失）。
+- 資料存在你自己的 Cloudflare 帳號，傳輸全程 HTTPS。
+- AI 金鑰、模型設定與 NCBI 設定**不會**被同步，每台裝置各自設定。
+
+---
+
+## 4. 設定 AI：Gemini 免費金鑰
 
 最簡單、iPad 也能用。每台裝置都要各自設定一次（金鑰只存在該裝置）。
 
 1. 用 Google 帳號登入 [Google AI Studio → API keys](https://aistudio.google.com/apikey)，按 **Create API key**。不需要信用卡。
 2. 複製以 `AIza` 開頭的金鑰。
-3. 開啟本工具 → 右上 **設定** → Gemini 區塊貼上金鑰 → **連線測試**。
+3. 開啟 App → 右上 **設定** → Gemini 區塊貼上金鑰 → **連線測試**。
    成功後會自動列出可用模型，並選好建議的 Flash 模型。
 4. 點選 **Google Gemini（免費層）** 的圓鈕。頂列會顯示「AI: Gemini」。
 
@@ -69,11 +150,11 @@ repo 已附自動部署設定（`.github/workflows/deploy.yml`）：每次合併
 
 ---
 
-## 4. 設定 AI：Ollama（Mac／Windows 本機）
+## 5. 設定 AI：Ollama（Mac／Windows 本機）
 
 模型跑在你自己的電腦上，完全免費、資料不出電腦。建議 16 GB 記憶體以上。
 
-### 4.1 安裝與下載模型
+### 5.1 安裝與下載模型
 
 1. 到 <https://ollama.com/download> 下載安裝並開啟 Ollama。
 2. 打開終端機（Mac：「終端機」；Windows：「PowerShell」），下載模型：
@@ -84,28 +165,28 @@ repo 已附自動部署設定（`.github/workflows/deploy.yml`）：每次合併
 
    `qwen2.5:7b` 中英文都不錯、約 5 GB。電腦較弱可改 `qwen2.5:3b`，較強可用 `qwen2.5:14b`；在設定頁「模型名稱」填同樣的名字。
 
-### 4.2 允許本網站呼叫 Ollama
+### 5.2 允許本網站呼叫 Ollama
 
-Ollama 預設只接受本機網頁的呼叫，要把本網站的網址加入允許清單（**只填到網域，不含路徑**）：
+Ollama 預設只接受本機網頁的呼叫，要把 App 的網址加入允許清單（**只填到網域，不含路徑**；用了自訂網域就填自訂網域）。設定頁的 Ollama 區塊會顯示已代入目前網址的指令，可直接複製：
 
 **Mac**（終端機）：
 
 ```bash
-launchctl setenv OLLAMA_ORIGINS "https://antony910911.github.io"
+launchctl setenv OLLAMA_ORIGINS "https://researchcanvas.<你的子網域>.workers.dev"
 ```
 
 **Windows**（PowerShell）：
 
 ```powershell
-setx OLLAMA_ORIGINS "https://antony910911.github.io"
+setx OLLAMA_ORIGINS "https://researchcanvas.<你的子網域>.workers.dev"
 ```
 
 設定後**完全結束 Ollama 再重新開啟**（Mac：選單列的 Ollama 圖示 → Quit；Windows：右下角系統匣圖示 → Quit）。
 
-> 也在本機用 `npm run dev` 開發的話，可以用逗號加上：`"https://antony910911.github.io,http://localhost:5173"`。
-> Mac 的 `launchctl setenv` 重開機後會失效，重開機後需再執行一次（或改用下方 4.4 的永久設定）。
+> 也在本機用 `npm run dev` 開發的話，可以用逗號加上：`"https://researchcanvas.<你的子網域>.workers.dev,http://localhost:5173"`。
+> Mac 的 `launchctl setenv` 重開機後會失效，重開機後需再執行一次（或改用下方 5.4 的永久設定）。
 
-### 4.3 在本工具中設定
+### 5.3 在本工具中設定
 
 設定 → Ollama 區塊：網址 `http://localhost:11434`、模型 `qwen2.5:7b` → **連線測試** → 點選 Ollama 的圓鈕。
 
@@ -113,7 +194,7 @@ setx OLLAMA_ORIGINS "https://antony910911.github.io"
 Chrome 第一次可能詢問「允許存取區域網路上的裝置」，請按允許。
 一定要用 Safari 的話，照下一節設定 Tailscale，改用 https 網址。
 
-### 4.4 Mac 永久設定（選用）
+### 5.4 Mac 永久設定（選用）
 
 建立開機時自動設定環境變數的 LaunchAgent：
 
@@ -125,7 +206,7 @@ cat > ~/Library/LaunchAgents/ollama.env.plist <<'EOF'
   <key>Label</key><string>ollama.env</string>
   <key>ProgramArguments</key><array>
     <string>/bin/sh</string><string>-c</string>
-    <string>launchctl setenv OLLAMA_ORIGINS "https://antony910911.github.io"; launchctl setenv OLLAMA_HOST "0.0.0.0:11434"</string>
+    <string>launchctl setenv OLLAMA_ORIGINS "https://researchcanvas.<你的子網域>.workers.dev"; launchctl setenv OLLAMA_HOST "0.0.0.0:11434"</string>
   </array>
   <key>RunAtLoad</key><true/>
 </dict></plist>
@@ -148,7 +229,7 @@ launchctl load ~/Library/LaunchAgents/ollama.env.plist
 
 **在跑 Ollama 的電腦上：**
 
-1. 完成上面第 4 節（安裝 Ollama、下載模型、設定 `OLLAMA_ORIGINS`）。
+1. 完成上面第 5 節（安裝 Ollama、下載模型、設定 `OLLAMA_ORIGINS`）。
 2. 讓 Ollama 接受來自其他裝置的連線，設定 `OLLAMA_HOST` 後**重新啟動 Ollama**：
 
    - Mac：`launchctl setenv OLLAMA_HOST "0.0.0.0:11434"`
@@ -178,7 +259,7 @@ launchctl load ~/Library/LaunchAgents/ollama.env.plist
 3. **連線測試** → 成功後點選 Ollama 的圓鈕。
 
 > 不想裝 Tailscale 的替代做法：在那台電腦上用 `npm run dev -- --host` 開啟本工具，iPad 用 `http://電腦IP:5173` 開啟、Ollama 網址填 `http://電腦IP:11434`。
-> 兩者都是 http 就不會被擋，但只能在同一個 Wi-Fi 使用、無法離線安裝，而且資料與正式網址分開存放（見第 6 節）。
+> 兩者都是 http 就不會被擋，但只能在同一個 Wi-Fi 使用、無法離線安裝，而且資料與正式網址分開存放（見第 8 節）。
 
 ### 安全提醒
 
@@ -187,38 +268,89 @@ launchctl load ~/Library/LaunchAgents/ollama.env.plist
 
 ---
 
-## 6. 資料與備份
+---
 
-- 研究資料存在**每個裝置、每個網址各自的瀏覽器資料庫**（IndexedDB）。iPad 與 Mac 的資料**不會自動同步**（跨裝置同步規劃在 M3）。
-  `https://antony910911.github.io/researchcanvas/` 與 `http://localhost:5173` 也算兩個不同的地方。
-- 要搬資料：在 A 裝置按 **匯出 JSON** → 用 AirDrop／iCloud Drive 傳到 B 裝置 → B 裝置按 **匯入**。
-- 請定期匯出 JSON 備份。iPad 上「加入主畫面」的 App 資料較不會被系統清除，但刪除該 App 圖示或清除 Safari 網站資料會一起刪掉。
-- AI 設定（金鑰、模型）與 NCBI 設定也是每台裝置各自設定，**不會**被匯出。
+## 6. 自訂網域（選用）
+
+想用自己的網址（例如 `rc.你的網域.com` 與 `docs.rc.你的網域.com`），網域需已加入 Cloudflare（Grabit 的網域就可以）：
+
+1. Cloudflare → **Workers & Pages** → **researchcanvas** → **Settings** → **Domains & Routes** → **+ Add** → **Custom domain** → 輸入 `rc.你的網域.com` → **Add domain**。
+2. 對 **researchcanvas-docs** 做同樣的事，輸入 `docs.rc.你的網域.com`（或任何你喜歡的子網域）。
+3. 幾分鐘後即可用新網址開啟。原本的 workers.dev 網址仍然可用。
+
+注意
+
+- 換網址後，瀏覽器會把它當成另一個地方：**本機資料不會自動搬過去**。先在舊網址開啟同步，再到新網址設定同一把金鑰，資料就會同步下來。
+- 用 Ollama 的話，`OLLAMA_ORIGINS` 要改成新網址。
 
 ---
 
-## 7. 疑難排解
+## 7. 加一層登入保護（選用）
+
+同步金鑰已經能保護資料。若想讓 App 網址本身也要登入（例如 email 收一次性驗證碼），可以用 Cloudflare Access（50 人以內免費）：
+
+1. Cloudflare → **Workers & Pages** → **researchcanvas** → **Settings** → **Domains & Routes** → workers.dev 那一列（或自訂網域）的 **⋯** → **Enable Cloudflare Access**。
+2. 依畫面進入 **Zero Trust** → **Access → Applications** → 編輯剛建立的應用程式 → **Policies**：Action **Allow**，Include **Emails** 填你的 email。
+3. 登入方式預設是 **One-time PIN**（email 收驗證碼）。
+
+已知限制：iPad「加入主畫面」的 App 與 Safari 的登入狀態不共用，登入過期時可能需要在 App 內重新登入，有時會卡住。**建議先不開，有需要再加。**
+
+---
+
+## 8. 資料、備份與免費額度
+
+- 開啟同步後，資料同時存在各裝置與你的 Cloudflare D1；沒開同步時只在該裝置的瀏覽器裡。
+- 仍建議偶爾 **匯出 JSON** 備份（也可以用來把資料交給別人或搬到另一個網址）。
+- 不同網址（workers.dev、自訂網域、`http://localhost:5173`）在瀏覽器中是分開存放的。
+
+Cloudflare 免費方案（個人研究用量遠低於上限）
+
+| 項目 | 免費額度 | 本工具的用量 |
+|---|---|---|
+| Workers 請求 | 每天 10 萬次 | 每次同步 2 次以上；一次大量上傳每 40 筆 1 次 |
+| D1 儲存 | 5 GB | 一篇全文約數十 KB～數百 KB |
+| D1 寫入 | 每天 10 萬列 | 加入 30 篇全文約數千列 |
+| D1 讀取 | 每天 500 萬列 | 很少 |
+| 靜態檔（App、說明書） | 不計次數 | — |
+
+超過額度時當天的同步會失敗（頂列顯示同步失敗），資料仍保存在本機，隔天自動恢復，不會產生費用。
+
+---
+
+## 9. 疑難排解
 
 | 狀況 | 原因與解法 |
 |---|---|
-| 網址打開是 404 | Pages 尚未啟用或部署未完成：照第 1 節操作，看 Actions 是否為綠勾 |
-| 開啟後還是舊版 | 關掉 App（或分頁）再開一次；仍舊版就在 Safari 設定中清除該網站資料（記得先匯出 JSON） |
+| 部署失敗：Authentication error | `CLOUDFLARE_API_TOKEN` 貼錯或權限不足（確認有 Workers Scripts Edit 與 D1 Edit）；重新建立 Token 並更新 GitHub secret |
+| 部署失敗：workers.dev subdomain | 帳號還沒有 workers.dev 子網域：Cloudflare → Workers & Pages 首頁依提示設定一次 |
+| 部署跳過、Summary 說缺少 secrets | 1.3 的兩個 secret 尚未設定 |
+| 同步：伺服器尚未設定同步金鑰 | 3.2 的 `SYNC_TOKENS` 還沒存，或名稱拼錯 |
+| 同步：同步金鑰錯誤 | App 裡的金鑰與 Cloudflare 的 `SYNC_TOKENS` 不同；注意不要多複製到空白 |
+| 同步：這個網址沒有同步伺服器 | 在 localhost 或其他網址開啟時，設定裡的「同步伺服器網址」要填 Cloudflare 上的 App 網址 |
+| 同步：無法連線 | 離線，或網址打錯；連線後會自動再試 |
+| 兩台內容不一樣 | 各按一次「立即同步」；仍不同就看頂列是否有同步失敗 |
+| 開啟後還是舊版 | 關掉 App（或分頁）再開一次；仍舊版就清除該網站資料（**先確認已同步或已匯出 JSON**） |
 | Gemini「金鑰無效」 | 重新從 AI Studio 複製，確認開頭是 `AIza`、前後沒有空白 |
-| Gemini「免費額度已達上限」 | 等一分鐘（每分鐘上限）或明天（每日上限）；可在設定降低每分鐘呼叫次數，或改用 Flash-Lite |
+| Gemini「免費額度已達上限」 | 等一分鐘（每分鐘上限）或明天（每日上限）；可降低每分鐘呼叫次數，或改用 Flash-Lite |
 | Gemini「找不到此模型」 | 按連線測試，會自動改選目前可用的模型 |
 | Ollama「無法連線」 | Ollama 沒開、網址打錯、或（另一台電腦）沒設定 `OLLAMA_HOST`；在那台電腦上 `curl http://localhost:11434/api/tags` 應有回應 |
-| Ollama 403 | `OLLAMA_ORIGINS` 沒包含 `https://antony910911.github.io`，或設定後沒有完全重啟 Ollama |
+| Ollama 403 | `OLLAMA_ORIGINS` 沒包含 App 網址，或設定後沒有完全重啟 Ollama |
 | Ollama「瀏覽器不允許呼叫 http 網址」 | https 網站不能連 http 的區網網址 → 改用 Tailscale 的 https 網址（見 iPad 用 Ollama） |
-| Mac Safari 連不到 localhost | Safari 擋 https→http；改用 Chrome／Edge，或用 Tailscale 網址 |
-| Ollama「尚未安裝 qwen2.5:7b」 | 在那台電腦執行 `ollama pull qwen2.5:7b`，或把設定頁的模型名稱改成已安裝的模型 |
-| Ollama 很慢或逾時 | 模型太大：改用 `qwen2.5:3b`；第一次呼叫要載入模型，會比較久 |
+| Mac Safari 連不到 localhost 的 Ollama | Safari 擋 https→http；改用 Chrome／Edge，或用 Tailscale 網址 |
+| Ollama「尚未安裝 qwen2.5:7b」 | 在那台電腦執行 `ollama pull qwen2.5:7b`，或把模型名稱改成已安裝的模型 |
 | 文獻搜尋失敗 | PubMed／Europe PMC 暫時忙碌，稍後再試；常用的話到設定填 NCBI API key |
 
 ---
 
-## 8. 其他部署方式
+## 本機開發
 
-- **Cloudflare Pages**（免費，repo 改為私人時可用）：Cloudflare 後台 → Workers & Pages → Create → Pages → 連結 GitHub repo；
-  Build command `npm run build`、Output directory `dist`、環境變數 `NODE_VERSION=20`。
-  網址會是 `https://<專案名>.pages.dev`，`OLLAMA_ORIGINS` 要改成這個網址。
-- **只在自己電腦用**：`npm install && npm run dev`，開 <http://localhost:5173>。
+```bash
+npm install
+npm run dev                      # App：http://localhost:5173（同步請在設定填雲端 App 網址）
+npm test
+# 在本機跑 Worker＋D1（需要 Node 22）
+npx wrangler@4.160.0 d1 migrations apply researchcanvas --local
+echo 'SYNC_TOKENS="dev:devkey"' > .dev.vars
+npm run build && npx wrangler@4.160.0 dev   # http://localhost:8787
+npm run build:docs                         # 說明書 → docs-site/dist
+```

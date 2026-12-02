@@ -3,7 +3,7 @@
 AI 證據導向研究工作台。以「研究問題」為基本單位：先建立可控的文獻池，再在白板上用便利貼提問、
 於池內二次檢索、追溯原文證據，最後收斂成可驗證的研究構想。
 
-> **目前版本：M2（免費 AI）**
+> **目前版本：M2（免費 AI）＋M3 跨裝置同步**
 > 文獻來自真實的 **PubMed** 與 **Europe PMC**（免費、不需帳號），可自動取得開放取用全文。
 > AI 可用 **Google Gemini 免費層**（iPad／Mac／Windows，需自行申請免費金鑰）或 **Ollama**（Mac／Windows 本機）；
 > 未設定時為 **MOCK 規則模擬**，介面會清楚標示。
@@ -19,9 +19,13 @@ Ollama：安裝後執行 `ollama pull qwen2.5:7b`，並設定 `OLLAMA_ORIGINS` �
 
 ## 線上使用
 
-部署後網址：**https://antony910911.github.io/researchcanvas/**（iPad 用 Safari 開啟 → 分享 → 加入主畫面）
+部署在你自己的 Cloudflare（免費方案）：
 
-- [架設說明](docs/SETUP.md)：部署到 GitHub Pages、安裝到 iPad／Mac／Windows、設定 Gemini 金鑰、Ollama（含 iPad 透過 Tailscale 連到家中電腦）
+- App：`https://researchcanvas.<你的子網域>.workers.dev`（iPad 用 Safari 開啟 → 分享 → 加入主畫面）
+- 說明書網站：`https://researchcanvas-docs.<你的子網域>.workers.dev`
+- 跨裝置同步：Cloudflare Worker＋D1，本機優先、離線可用，連線時自動同步
+
+- [架設說明](docs/SETUP.md)：部署到 Cloudflare、跨裝置同步、安裝到 iPad／Mac／Windows、設定 Gemini 金鑰、Ollama（含 iPad 透過 Tailscale 連到家中電腦）
 - [使用說明](docs/GUIDE.md)：從建立文獻池、白板提問、查證 ChatGPT 對話到匯出的完整流程
 
 ## 本機開發
@@ -43,7 +47,7 @@ npm run preview    # 預覽建置結果
 
 ### iPad / Mac / Windows
 
-`dist/` 是純靜態網站。合併到 `main` 時 GitHub Actions 會自動部署到 GitHub Pages（需先在 repo 設定開啟一次，見[架設說明](docs/SETUP.md)）。
+合併到 `main` 時 GitHub Actions 會自動部署 App 與說明書到 Cloudflare（第一次需設定 API Token，見[架設說明](docs/SETUP.md#1-第一次部署一次性)）。
 
 ## 可以做什麼
 
@@ -59,7 +63,7 @@ npm run preview    # 預覽建置結果
 | 證據面板 | 結論分成「事實／作者解釋／AI 推論」；每條連到原文段落並高亮引文；數值表含單位、基準、條件、出處 |
 | 證據安全閘門 | 引文必須逐字存在於池內段落（容許空白、全半形、標點差異），否則標「待查核／證據不足」；文獻資訊一律取自資料庫，不採用 AI 輸出 |
 | 四種研究目的 | 建立地圖／找方法／找數字／找缺口；可多選，AI 建議以虛線顯示，手動設定不會被 AI 覆寫；「歸納目的」一次整理整個白板 |
-| 儲存與匯出 | 瀏覽器 IndexedDB 自動儲存；匯出 JSON（可再匯入）與 Markdown |
+| 儲存與同步 | 瀏覽器 IndexedDB 自動儲存（離線可用）；開啟同步後經 Cloudflare D1 跨裝置同步（最後修改為準）；匯出 JSON（可再匯入）與 Markdown |
 
 ## 文件
 
@@ -72,7 +76,10 @@ npm run preview    # 預覽建置結果
 ## 目錄
 
 ```
-docs/                 架構、schema、規劃
+docs/                 架構、schema、規劃、架設與使用說明（說明書網站的原稿）
+docs-site/            說明書網站的 Cloudflare 設定（scripts/build-docs.mjs 產生）
+worker/               Cloudflare Worker：同步 API（D1）＋提供 App 靜態檔
+wrangler.toml         App Worker 設定
 public/               PWA 圖示
 scripts/make-icons.cjs 由 icon.svg 產生 PNG 圖示
 src/
@@ -82,6 +89,7 @@ src/
   sources/            LiteratureSource 介面、PubMed、Europe PMC（含全文解析）、Mock 文獻庫、限速 HTTP
   evidence/           池內檢索、正規化比對、證據安全閘門
   services/           檢索、問題分析、目的歸納流程
+  sync/               跨裝置同步（變更追蹤、上傳／下載、自動排程）
   mock/               虛構文獻與示範專案（全部標記 MOCK）
   components/         白板、文獻池、證據面板、對話框
 tests/                Vitest 單元測試

@@ -73,7 +73,7 @@
 - [x] ChatGPT 匯入：真實模型判斷前 3 段是否支持主張；新增「原文與主張相反」；模型改寫的引文不採用
 - [x] 設定頁：取得金鑰步驟、免費層限制與隱私說明；頂列顯示目前 AI
 - [x] iPad 用 Ollama：連到另一台電腦（Tailscale https 網址），偵測 https／http 混合內容並提示
-- [x] GitHub Pages 自動部署、PR 檢查；架設說明（docs/SETUP.md）與使用說明（docs/GUIDE.md）
+- [x] 架設說明（docs/SETUP.md）與使用說明（docs/GUIDE.md）
 - 驗收（需使用者填入金鑰）：以真實文獻池回答問題，每個引用都能定位原文
 
 之後
@@ -83,10 +83,15 @@
 - `modelRuns` 成本紀錄（已記錄 token 數）、預算上限
 - 驗收：無證據測試題不得產生引用；每個引用都能定位原文
 
-## M3 驗證與同步
+## M3 同步與部署（進行中）
 
-- 同步：Supabase 免費方案（Auth + Postgres + RLS）或自架 PocketBase；以 `updatedAt` + 墓碑做 last-write-wins，卡片位置與修訂跨裝置同步
-- 斷線佇列、錯誤與重試、安全檢查（帳號隔離、金鑰不外洩）
+- [x] 部署到 Cloudflare：App＋同步 API 為一個 Worker（靜態檔＋`/api/*`），說明書為另一個 Worker，各有獨立網址；GitHub Actions 自動部署（D1 不存在時自動建立並套用 migration）
+- [x] 同步：Cloudflare D1；以同步金鑰（Worker 祕密變數 `SYNC_TOKENS`）辨識使用者，不需註冊帳號
+- [x] 本機優先：Dexie hooks 記錄每筆修改時間 `_mt` 與刪除墓碑；連線時上傳／下載，`_mt` 較新者為準（last-write-wins）；離線照常使用
+- [x] 自動同步時機：開啟、回到前景、恢復連線、修改後 4 秒、每分鐘；頂列顯示狀態
+- [ ] 選用 Cloudflare Access 登入保護（iPad 主畫面 App 登入體驗待驗證）
+- [ ] R2 存放 PDF（M1.6 PDF 匯入後）
+- [ ] 欄位層級合併（目前以整筆資料為單位）
 
 ## V2 知識收斂
 

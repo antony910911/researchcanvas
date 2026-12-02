@@ -1,0 +1,155 @@
+// 跨裝置同步：本機（IndexedDB）為主，連線時上傳本機修改、下載雲端修改。
+// 衝突以最後修改時間（_mt）為準；刪除以墓碑同步。
+import { db, markRemote, SYNC_TABLES, type SyncTable } from '../db/db';
+import { apiBase, getSyncSettings, type SyncSettings } from './settings';
+
+export const PUSH_BATCH = 40;
+/** 上傳游標往前重疊的時間，避免漏掉跨越游標時間點才提交的交易 */
+const OVERLAP_MS = 5000;
+
+interface Remote {
+  t: string;
+  id: string;
+  mt: number;
+  del: boolean;
+  data: Record<string, unknown> | null;
+  seq?: number;
+}
+
+export interface SyncReport {
+  pushed: number;
+  pulled: number;
+  at: number;
+}
+
+export class SyncHttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function api<T>(s: SyncSettings, path: string, init: RequestInit = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(apiBase(s) + path, {
+      ...init,
+      headers: { authorization: `Bearer ${s.token}`, 'content-type': 'application/json', ...(init.headers ?? {}) },
+    });
+  } catch {
+    throw new SyncHttpError(0, '無法連線到同步伺服器（離線或網址錯誤）');
+  }
+  const text = await res.text();
+  let body: { error?: string } = {};
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch {
+    // 例如本機開發時 /api 不存在，回傳的是 App 的 HTML
+    throw new SyncHttpError(res.status, res.ok ? '這個網址沒有同步伺服器，請在設定填入 Cloudflare 上的網址' : `同步伺服器錯誤 ${res.status}`);
+  }
+  if (!res.ok) throw new SyncHttpError(res.status, body.error ?? `同步伺服器錯誤 ${res.status}`);
+  return body as T;
+}
+
+const getKV = async <T>(k: string, d: T): Promise<T> => ((await db.kv.get(k))?.v as T) ?? d;
+const setKV = (k: string, v: unknown) => db.kv.put({ k, v });
+
+export async function serverStatus(s = getSyncSettings()) {
+  return api<{ user: string; records: number; seq: number }>(s, '/api/sync/status');
+}
+
+/** 收集上次上傳後的本機修改 */
+async function localChanges(since: number): Promise<{ recs: Remote[]; stoneKeys: string[] }> {
+  const recs: Remote[] = [];
+  for (const t of SYNC_TABLES) {
+    const rows = (await db.table(t).where('_mt').above(since).toArray()) as (Record<string, unknown> & { id: string; _mt: number })[];
+    for (const r of rows) {
+      const { _mt, ...data } = r;
+      recs.push({ t, id: r.id, mt: _mt, del: false, data });
+    }
+  }
+  const stones = await db.tombstones.toArray();
+  for (const s of stones) recs.push({ t: s.t, id: s.id, mt: s.mt, del: true, data: null });
+  return { recs, stoneKeys: stones.map((s) => s.key) };
+}
+
+/** 套用雲端變更：本機較新的不覆蓋 */
+async function applyRemote(recs: Remote[]): Promise<number> {
+  const valid = recs.filter((r) => (SYNC_TABLES as readonly string[]).includes(r.t));
+  if (!valid.length) return 0;
+  let applied = 0;
+  await db.transaction('rw', [...SYNC_TABLES.map((t) => db.table(t)), db.tombstones], async (tx) => {
+    markRemote(tx);
+    for (const r of valid) {
+      const table = db.table(r.t as SyncTable);
+      const local = (await table.get(r.id)) as { _mt?: number } | undefined;
+      if (local && (local._mt ?? 0) > r.mt) continue;
+      const stone = await db.tombstones.get(`${r.t}:${r.id}`);
+      if (stone && stone.mt > r.mt) continue;
+      if (r.del) {
+        if (local) await table.delete(r.id);
+      } else if (r.data) {
+        await table.put({ ...r.data, id: r.id, _mt: r.mt });
+        if (stone) await db.tombstones.delete(stone.key);
+      }
+      applied++;
+    }
+  });
+  return applied;
+}
+
+let running: Promise<SyncReport> | null = null;
+let queued: Promise<SyncReport> | null = null;
+
+/** 執行一次完整同步。同時只跑一個；進行中又被要求時，結束後再跑一次（涵蓋期間的新修改） */
+export function syncNow(s = getSyncSettings()): Promise<SyncReport> {
+  if (!s.token) return Promise.reject(new Error('尚未設定同步金鑰'));
+  if (!running) {
+    running = doSync(s).finally(() => {
+      running = null;
+    });
+    return running;
+  }
+  queued ??= running
+    .catch(() => undefined)
+    .then(() => {
+      queued = null;
+      return syncNow(s);
+    });
+  return queued;
+}
+
+async function doSync(s: SyncSettings): Promise<SyncReport> {
+  // 換了伺服器或金鑰 → 重新完整上傳與下載
+  const ident = `${apiBase(s)}|${s.token.slice(0, 8)}`;
+  if ((await getKV('sync.ident', '')) !== ident) {
+    await setKV('sync.ident', ident);
+    await setKV('sync.lastPush', 0);
+    await setKV('sync.pullSeq', 0);
+  }
+
+  // 1. 上傳
+  const t0 = Date.now();
+  const lastPush = await getKV('sync.lastPush', 0);
+  const { recs, stoneKeys } = await localChanges(lastPush ? lastPush - OVERLAP_MS : 0);
+  for (let i = 0; i < recs.length; i += PUSH_BATCH) {
+    await api(s, '/api/sync/push', { method: 'POST', body: JSON.stringify({ records: recs.slice(i, i + PUSH_BATCH) }) });
+  }
+  await db.tombstones.bulkDelete(stoneKeys);
+  await setKV('sync.lastPush', t0);
+
+  // 2. 下載
+  let since = await getKV('sync.pullSeq', 0);
+  let pulled = 0;
+  for (;;) {
+    const page = await api<{ records: Remote[]; next: number; more: boolean }>(s, `/api/sync/pull?since=${since}`);
+    pulled += await applyRemote(page.records);
+    since = page.next;
+    await setKV('sync.pullSeq', since);
+    if (!page.more) break;
+  }
+  const at = Date.now();
+  await setKV('sync.lastAt', at);
+  return { pushed: recs.length, pulled, at };
+}
+
+export const lastSyncAt = () => getKV<number | null>('sync.lastAt', null);

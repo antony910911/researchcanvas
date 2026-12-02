@@ -21,8 +21,17 @@ export interface ExportBundle {
   imports?: ChatImport[];
 }
 
+/** 去掉同步用的內部欄位 _mt */
+function clean<T>(rows: T[]): T[] {
+  return rows.map((r) => {
+    const { _mt, ...rest } = r as T & { _mt?: number };
+    void _mt;
+    return rest as T;
+  });
+}
+
 export async function exportProject(projectId: ID): Promise<ExportBundle> {
-  const project = await db.projects.get(projectId);
+  const project = clean([await db.projects.get(projectId)].filter((p): p is Project => !!p))[0];
   if (!project) throw new Error('找不到專案');
   const poolEntries = await db.poolEntries.where('projectId').equals(projectId).toArray();
   const searchRuns = await db.searchRuns.where('projectId').equals(projectId).toArray();
@@ -38,7 +47,16 @@ export async function exportProject(projectId: ID): Promise<ExportBundle> {
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
-    project, searchRuns, poolEntries, papers, chunks, questions, answers, edges, modelRuns, imports,
+    project,
+    searchRuns: clean(searchRuns),
+    poolEntries: clean(poolEntries),
+    papers: clean(papers),
+    chunks: clean(chunks),
+    questions: clean(questions),
+    answers: clean(answers),
+    edges: clean(edges),
+    modelRuns: clean(modelRuns),
+    imports: clean(imports),
   };
 }
 

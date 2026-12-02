@@ -1,0 +1,180 @@
+// ⚠️ MOCK provider：不呼叫任何模型。用規則與字典模擬輸出，讓介面與資料流程可以端到端測試。
+// 所有輸出都帶 isMock = true，UI 會顯示 MOCK 徽章；文字也以 [MOCK] 開頭。
+import type { Purpose } from '../domain/types';
+import { tokenize } from '../sources/text';
+import type {
+  AIProvider,
+  AnswerInput,
+  AnswerOutput,
+  ClassifyInput,
+  ClassifyOutput,
+  ExtractKeywordsInput,
+  ExtractKeywordsOutput,
+  StructuredRequest,
+  StructuredResult,
+} from './types';
+
+/** 小型中英對照字典（僅供 mock 示範） */
+const ZH_EN: [RegExp, string[], string[]][] = [
+  [/厭氧|醱酵|發酵|消化槽|沼氣/, ['anaerobic digestion'], ['biogas', 'digester']],
+  [/揮發性脂肪酸|VFA|脂肪酸/i, ['volatile fatty acids'], ['VFA']],
+  [/甲烷/, ['methane'], ['methane yield']],
+  [/機器學習|AI|人工智慧|神經網路|模型/i, ['machine learning'], ['neural network', 'soft sensor']],
+  [/推估|預測|估計/, ['prediction'], ['estimating']],
+  [/監測|監控|感測/, ['monitoring'], ['soft sensor', 'online']],
+  [/跨場域|跨廠|遷移|移轉|泛化/, ['transfer'], ['site', 'domain adaptation']],
+  [/失效|失敗|崩潰|不穩定/, ['failure'], ['instability', 'stability']],
+  [/滴定|鹼度/, ['titration'], ['alkalinity']],
+  [/光譜|近紅外/, ['spectroscopy'], ['near-infrared']],
+  [/微生物|菌相/, ['microbial community'], ['methanogens']],
+  [/資料品質|數據品質|缺值/, ['data quality'], ['missing values', 'sensor drift']],
+  [/混合模型|機理/, ['hybrid model'], ['mechanistic']],
+  [/門檻|閾值|警戒|臨界/, ['threshold'], ['ratio']],
+  [/輸入|變數|特徵/, ['inputs'], ['features']],
+];
+const MESH: Record<string, string> = {
+  'anaerobic digestion': 'Anaerobiosis',
+  'volatile fatty acids': 'Fatty Acids, Volatile',
+  methane: 'Methane',
+  'machine learning': 'Machine Learning',
+  'microbial community': 'Microbiota',
+};
+
+function extractKeywords({ text }: ExtractKeywordsInput): ExtractKeywordsOutput {
+  const concepts: string[] = [];
+  const synonyms: string[] = [];
+  for (const [re, c, s] of ZH_EN) {
+    if (re.test(text)) {
+      concepts.push(...c);
+      synonyms.push(...s);
+    }
+  }
+  // 英文輸入：直接取詞
+  for (const t of tokenize(text)) {
+    if (/^[a-z][a-z0-9-]+$/.test(t) && t.length > 2 && !concepts.includes(t) && !synonyms.includes(t)) concepts.push(t);
+  }
+  const uniq = (a: string[]) => [...new Set(a)];
+  const c = uniq(concepts).slice(0, 8);
+  const s = uniq(synonyms).filter((x) => !c.includes(x)).slice(0, 8);
+  const mesh = c.map((x) => MESH[x]).filter(Boolean);
+  const q = (t: string) => (t.includes(' ') ? `"${t}"` : t);
+  const booleanQuery = c.map((x) => q(x)).join(' AND ') + (s.length ? ` AND (${s.map(q).join(' OR ')})` : '');
+  return { concepts: c, synonyms: s, mesh, booleanQuery };
+}
+
+const RULES: [Purpose, RegExp][] = [
+  ['map', /有哪些|概覽|現況|發展|地圖|路線|分類|綜述|overview|review|landscape|what are/i],
+  ['method', /如何|怎麼|方法|步驟|流程|操作|量測|測量|how to|how do|method|protocol/i],
+  ['number', /多少|數值|參數|範圍|濃度|速率|比例|閾值|門檻|誤差|how much|how many|value|rate|threshold/i],
+  ['gap', /為什麼|為何|限制|缺口|失效|失敗|不足|未來|問題|挑戰|why|limitation|gap|fail/i],
+];
+
+function classify({ question }: ClassifyInput): ClassifyOutput {
+  const purposes = RULES.filter(([, re]) => re.test(question)).map(([p]) => p);
+  return {
+    purposes: purposes.length ? purposes : ['map'],
+    rationale: purposes.length
+      ? '[MOCK] 依問題中的關鍵詞規則比對（非語意判斷）'
+      : '[MOCK] 沒有比對到規則，預設歸為「建立地圖」',
+  };
+}
+
+/** 從段落挑出最相關的一句（原文逐字擷取，確保可通過證據閘門）；找數字時偏好含數字的句子 */
+function pickSentence(text: string, terms: string[], preferNumbers: boolean): string {
+  const sentences = text.split(/(?<=[.!?。])\s+/).map((s) => s.trim()).filter(Boolean);
+  const lower = terms.map((t) => t.toLowerCase());
+  const score = (s: string) =>
+    lower.filter((t) => s.toLowerCase().includes(t)).length + (preferNumbers && /\d/.test(s) ? 1.5 : 0);
+  let i = 0;
+  sentences.forEach((s, j) => score(s) > score(sentences[i]) && (i = j));
+  // 找數字：若最佳句沒有數字而下一句有，一併引用（連續原文，仍可逐字比對）
+  if (preferNumbers && !/\d/.test(sentences[i]) && /\d/.test(sentences[i + 1] ?? '')) return sentences[i] + ' ' + sentences[i + 1];
+  return sentences[i];
+}
+
+const NUM_RE = /(\d+(?:\.\d+)?)\s*(mg\/L|°C|%|L|days|minutes|neurons)?/;
+
+function answer(input: AnswerInput): AnswerOutput {
+  const terms = [...input.keywords, ...tokenize(input.question)];
+  const wantNumbers = input.purposes.includes('number');
+  const out: AnswerOutput = { claims: [], evidence: [], measurements: [], limitations: [], gaps: [] };
+  if (input.passages.length === 0) {
+    out.claims.push({
+      text: '[MOCK] 目前文獻池中找不到與此問題相關的段落，無法回答。建議擴充檢索。',
+      kind: 'ai_inference',
+      relation: 'context',
+      evidenceRefs: [],
+    });
+    out.gaps.push('文獻池內證據不足');
+    return out;
+  }
+  input.passages.slice(0, 5).forEach((p) => {
+    const quote = pickSentence(p.text, terms, wantNumbers);
+    const idx = out.evidence.push({ chunkId: p.chunkId, quote }) - 1;
+    const kind =
+      p.section === 'discussion' || p.section === 'limitations' ? 'author_interpretation' : 'fact';
+    out.claims.push({
+      text: `[MOCK] ${kind === 'fact' ? '原文陳述' : '作者認為'}：${quote}`,
+      kind,
+      relation: 'supports',
+      evidenceRefs: [idx],
+    });
+    const m = quote.match(NUM_RE);
+    if (m && wantNumbers) {
+      out.measurements.push({ value: Number(m[1]), unit: m[2] ?? null, baseline: null, conditions: null, evidenceRef: idx });
+    }
+    if (p.section === 'limitations') out.gaps.push(`[MOCK] 原文限制：${quote}`);
+  });
+  out.claims.push({
+    text: '[MOCK 推論] 以上段落在關鍵字上與問題相關；此為模擬推論，非真實模型輸出，請人工核對。',
+    kind: 'ai_inference',
+    relation: 'context',
+    evidenceRefs: out.evidence.map((_, i) => i),
+  });
+  out.limitations.push('Mock provider 只做關鍵字比對與逐字擷取，沒有理解語意，也不判斷段落是否真的支持結論。');
+  return out;
+}
+
+const est = (v: unknown) => Math.ceil(JSON.stringify(v).length / 4);
+
+export const mockProvider: AIProvider = {
+  id: 'mock',
+  label: 'Mock（模擬，不呼叫模型）',
+  isMock: true,
+  implemented: true,
+  async healthCheck() {
+    return { ok: true, message: 'Mock provider 可用（不連網、不產生費用）' };
+  },
+  async generateStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
+    let raw: unknown;
+    switch (req.task) {
+      case 'extract_keywords':
+        raw = extractKeywords(req.input as ExtractKeywordsInput);
+        break;
+      case 'classify_purpose':
+        raw = classify(req.input as ClassifyInput);
+        break;
+      case 'answer_question':
+        raw = answer(req.input as AnswerInput);
+        break;
+    }
+    const data = req.validate(raw);
+    return {
+      data,
+      provider: 'mock',
+      model: 'mock-rules-v0',
+      isMock: true,
+      inputTokens: est(req.input),
+      outputTokens: est(raw),
+      costUsd: 0,
+    };
+  },
+  async embed(texts: string[]) {
+    // 確定性假向量（字元雜湊），僅供介面測試
+    return texts.map((t) => {
+      const v = new Array(16).fill(0);
+      for (let i = 0; i < t.length; i++) v[i % 16] += t.charCodeAt(i) / 1000;
+      return v;
+    });
+  },
+};

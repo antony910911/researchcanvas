@@ -1,0 +1,106 @@
+import { purposeDef } from '../domain/purposes';
+import type { Answer, Chunk, Edge, ID, ModelRun, Paper, PoolEntry, Project, Question, SearchRun } from '../domain/types';
+import { db } from './db';
+
+export const EXPORT_FORMAT = 'research-canvas-export';
+export const EXPORT_VERSION = 1;
+
+export interface ExportBundle {
+  format: typeof EXPORT_FORMAT;
+  version: number;
+  exportedAt: string;
+  project: Project;
+  searchRuns: SearchRun[];
+  poolEntries: PoolEntry[];
+  papers: Paper[];
+  chunks: Chunk[];
+  questions: Question[];
+  answers: Answer[];
+  edges: Edge[];
+  modelRuns: ModelRun[];
+}
+
+export async function exportProject(projectId: ID): Promise<ExportBundle> {
+  const project = await db.projects.get(projectId);
+  if (!project) throw new Error('找不到專案');
+  const poolEntries = await db.poolEntries.where('projectId').equals(projectId).toArray();
+  const searchRuns = await db.searchRuns.where('projectId').equals(projectId).toArray();
+  const paperIds = [...new Set([...poolEntries.map((e) => e.paperId), ...searchRuns.flatMap((r) => r.resultPaperIds)])];
+  const papers = (await db.papers.bulkGet(paperIds)).filter((p): p is Paper => !!p);
+  const chunks = await db.chunks.where('paperId').anyOf(paperIds).toArray();
+  const questions = await db.questions.where('projectId').equals(projectId).toArray();
+  const answers = await db.answers.where('questionId').anyOf(questions.map((q) => q.id)).toArray();
+  const edges = await db.edges.where('projectId').equals(projectId).toArray();
+  const modelRuns = await db.modelRuns.where('projectId').equals(projectId).toArray();
+  return {
+    format: EXPORT_FORMAT,
+    version: EXPORT_VERSION,
+    exportedAt: new Date().toISOString(),
+    project, searchRuns, poolEntries, papers, chunks, questions, answers, edges, modelRuns,
+  };
+}
+
+export async function importProject(raw: unknown): Promise<Project> {
+  const b = raw as ExportBundle;
+  if (!b || b.format !== EXPORT_FORMAT) throw new Error('不是 Research Canvas 匯出檔');
+  if (b.version > EXPORT_VERSION) throw new Error(`匯出檔版本 ${b.version} 比本程式新，請先更新`);
+  await db.transaction('rw', [db.projects, db.searchRuns, db.poolEntries, db.papers, db.chunks, db.questions, db.answers, db.edges, db.modelRuns], async () => {
+    await db.projects.put(b.project);
+    await db.searchRuns.bulkPut(b.searchRuns);
+    await db.poolEntries.bulkPut(b.poolEntries);
+    await db.papers.bulkPut(b.papers);
+    await db.chunks.bulkPut(b.chunks);
+    await db.questions.bulkPut(b.questions);
+    await db.answers.bulkPut(b.answers);
+    await db.edges.bulkPut(b.edges);
+    await db.modelRuns.bulkPut(b.modelRuns);
+  });
+  return b.project;
+}
+
+const KIND_LABEL = { fact: '事實', author_interpretation: '作者解釋', ai_inference: 'AI 推論' } as const;
+const STATUS_LABEL = { ok: '證據已比對', insufficient_evidence: '證據不足', needs_check: '待查核' } as const;
+
+export function toMarkdown(b: ExportBundle): string {
+  const papers = new Map(b.papers.map((p) => [p.id, p]));
+  const answers = new Map(b.answers.map((a) => [a.id, a]));
+  const anyMock = b.papers.some((p) => p.isMock) || b.answers.some((a) => a.isMock);
+  const L: string[] = [];
+  L.push(`# ${b.project.name}`, '');
+  if (b.project.topic) L.push(`主題：${b.project.topic}`, '');
+  L.push(`匯出時間：${b.exportedAt}　文獻池版本：v${b.project.currentPoolVersion}`, '');
+  if (anyMock) L.push('> ⚠️ 本匯出含 **MOCK 模擬資料**（虛構文獻或模擬 AI 輸出），不可作為研究依據。', '');
+
+  for (const q of b.questions) {
+    L.push(`## ${q.text || '（未命名問題）'}`, '');
+    if (q.purposes.length)
+      L.push(`目的：${q.purposes.map((t) => purposeDef(t.purpose).label + (t.source === 'ai' ? '（AI 建議）' : '')).join('、')}`, '');
+    L.push(`審核狀態：${q.reviewStatus}`, '');
+    const a = q.latestAnswerId ? answers.get(q.latestAnswerId) : undefined;
+    if (a) {
+      L.push(`### 回答（${a.isMock ? 'MOCK ' : ''}${a.provider}/${a.model}，池 v${a.poolVersion}）`, '');
+      const evIndex = new Map(a.evidence.map((e, i) => [e.id, i + 1]));
+      for (const c of a.claims) {
+        const refs = c.evidenceIds.map((id) => `[E${evIndex.get(id)}]`).join('');
+        L.push(`- **${KIND_LABEL[c.kind]}**｜${STATUS_LABEL[c.status]}｜${c.text} ${refs}`);
+      }
+      L.push('', '#### 證據', '');
+      a.evidence.forEach((e, i) => {
+        const p = papers.get(e.paperId);
+        const id = [e.pmid && `PMID ${e.pmid}`, e.doi && `DOI ${e.doi}`].filter(Boolean).join('，');
+        L.push(`- [E${i + 1}] ${e.verification === 'verified_quote' ? '✓ 原文比對通過' : '✗ 比對失敗'}｜${p?.title ?? '未知文獻'}（${e.section}${id ? '，' + id : ''}）`);
+        L.push(`  > ${e.quote}`);
+      });
+      if (a.measurements.length) {
+        L.push('', '#### 數值', '', '| 數值 | 單位 | 基準 | 條件 | 證據 |', '|---|---|---|---|---|');
+        for (const m of a.measurements)
+          L.push(`| ${m.value ?? '—'} | ${m.unit ?? '—'} | ${m.baseline ?? '—'} | ${m.conditions ?? '—'} | ${m.evidenceId ? `E${evIndex.get(m.evidenceId)}` : '無'} |`);
+      }
+      if (a.gaps.length) L.push('', '#### 缺口', '', ...a.gaps.map((g) => `- ${g}`));
+      if (a.limitations.length) L.push('', '#### 限制', '', ...a.limitations.map((g) => `- ${g}`));
+      L.push('');
+    }
+    if (q.userNotes.trim()) L.push('### 我的理解', '', q.userNotes, '');
+  }
+  return L.join('\n');
+}

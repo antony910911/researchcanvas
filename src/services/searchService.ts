@@ -1,0 +1,38 @@
+import type { AIProvider, ExtractKeywordsOutput } from '../ai/types';
+import { validateKeywords } from '../ai/validate';
+import type { ID, SearchFilters } from '../domain/types';
+import { saveSearchRun, upsertSourceResults } from '../db/repo';
+import type { LiteratureSource, SourceResult } from '../sources/types';
+import { runAI } from './ai';
+
+export async function suggestQuery(provider: AIProvider, projectId: ID, text: string) {
+  return runAI<ExtractKeywordsOutput>(provider, projectId, {
+    task: 'extract_keywords',
+    input: { text },
+    validate: validateKeywords,
+  });
+}
+
+export async function runSearch(
+  source: LiteratureSource,
+  projectId: ID,
+  naturalLanguage: string,
+  kw: ExtractKeywordsOutput,
+  filters: SearchFilters,
+): Promise<{ results: SourceResult[]; paperIds: ID[] }> {
+  const terms = [...kw.concepts, ...kw.synonyms];
+  const results = await source.search({ booleanQuery: kw.booleanQuery, terms, filters });
+  const paperIds = await upsertSourceResults(results);
+  await saveSearchRun({
+    projectId,
+    naturalLanguage,
+    keywords: { concepts: kw.concepts, synonyms: kw.synonyms, mesh: kw.mesh },
+    booleanQuery: kw.booleanQuery,
+    source: source.id,
+    filters,
+    resultPaperIds: paperIds,
+    ranAt: Date.now(),
+    isMock: source.isMock,
+  });
+  return { results, paperIds };
+}

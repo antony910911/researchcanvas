@@ -1,0 +1,46 @@
+import Dexie, { type EntityTable } from 'dexie';
+import type {
+  Answer,
+  Chunk,
+  Edge,
+  ModelRun,
+  Paper,
+  PoolEntry,
+  Project,
+  Question,
+  SearchRun,
+} from '../domain/types';
+
+export class ResearchDB extends Dexie {
+  projects!: EntityTable<Project, 'id'>;
+  searchRuns!: EntityTable<SearchRun, 'id'>;
+  papers!: EntityTable<Paper, 'id'>;
+  chunks!: EntityTable<Chunk, 'id'>;
+  poolEntries!: EntityTable<PoolEntry, 'id'>;
+  questions!: EntityTable<Question, 'id'>;
+  answers!: EntityTable<Answer, 'id'>;
+  edges!: EntityTable<Edge, 'id'>;
+  modelRuns!: EntityTable<ModelRun, 'id'>;
+
+  constructor(name = 'research-canvas') {
+    super(name);
+    this.version(1).stores({
+      projects: 'id, updatedAt',
+      searchRuns: 'id, projectId',
+      papers: 'id, source, externalIds.pmid, externalIds.doi',
+      chunks: 'id, paperId',
+      poolEntries: 'id, projectId, [projectId+poolVersion], [projectId+paperId]',
+      questions: 'id, projectId',
+      answers: 'id, questionId',
+      edges: 'id, projectId',
+      modelRuns: 'id, projectId, at',
+    });
+  }
+}
+
+export let db = new ResearchDB();
+
+/** 測試用：替換資料庫實例 */
+export function useDatabase(instance: ResearchDB) {
+  db = instance;
+}

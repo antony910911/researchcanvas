@@ -1,0 +1,289 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useRef, useState } from 'react';
+import { getActiveProvider } from '../ai/registry';
+import { db } from '../db/db';
+import { deleteQuestion, updateQuestion } from '../db/repo';
+import { PURPOSES } from '../domain/purposes';
+import type { Answer, Chunk, Claim, ClaimKind, Evidence, Paper, Purpose, Question, ReviewStatus } from '../domain/types';
+import { analyzeQuestion } from '../services/questionService';
+import { MockBadge, useToast } from './ui';
+
+const KIND: Record<ClaimKind, { label: string; desc: string }> = {
+  fact: { label: '事實', desc: '原文直接陳述的觀察或數據' },
+  author_interpretation: { label: '作者解釋', desc: '作者在討論／限制段落中的詮釋' },
+  ai_inference: { label: 'AI 推論', desc: 'AI 綜合後的推論，原文沒有直接說' },
+};
+const STATUS: Record<Claim['status'], { label: string; cls: string }> = {
+  ok: { label: '引文已比對', cls: 'ok' },
+  needs_check: { label: '待查核', cls: 'warn' },
+  insufficient_evidence: { label: '證據不足', cls: 'bad' },
+};
+const REVIEW: { id: ReviewStatus; label: string }[] = [
+  { id: 'unreviewed', label: '未審核' },
+  { id: 'in_review', label: '審核中' },
+  { id: 'needs_check', label: '需再查核' },
+  { id: 'verified', label: '人工已確認' },
+];
+const SECTION_LABEL: Record<string, string> = {
+  abstract: '摘要', introduction: '前言', methods: '方法', results: '結果', discussion: '討論',
+  limitations: '限制', supplementary: '補充資料', other: '其他',
+};
+
+function Highlighted({ text, start, end }: { text: string; start?: number; end?: number }) {
+  if (start === undefined || end === undefined) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark>{text.slice(start, end)}</mark>
+      {text.slice(end)}
+    </>
+  );
+}
+
+function EvidenceCard({ e, index, chunk, paper, active, refEl }: { e: Evidence; index: number; chunk?: Chunk; paper?: Paper; active: boolean; refEl: (el: HTMLDivElement | null) => void }) {
+  const ok = e.verification === 'verified_quote';
+  return (
+    <div className={'ev' + (active ? ' active' : '')} ref={refEl}>
+      <div className="row" style={{ gap: 4 }}>
+        <strong>E{index}</strong>
+        <span className={'badge ' + (ok ? 'ok' : 'bad')}>{ok ? '原文比對通過' : '比對失敗'}</span>
+        <span className="badge">{SECTION_LABEL[e.section] ?? e.section}</span>
+        <span className="badge">{e.textScope === 'full_text' ? '全文' : '僅摘要'}</span>
+        {e.page !== null && <span className="badge">p.{e.page}</span>}
+        {paper?.isMock && <MockBadge title="虛構文獻" />}
+      </div>
+      <div style={{ marginTop: 4, fontWeight: 500 }}>{paper?.title ?? '（找不到文獻）'}</div>
+      <div className="muted small">
+        {[e.pmid && `PMID ${e.pmid}`, e.doi && `DOI ${e.doi}`].filter(Boolean).join(' · ') || '無 PMID / DOI'}
+      </div>
+      {!ok && <div className="small" style={{ color: 'var(--bad)', marginTop: 4 }}>{e.verificationNote}：「{e.quote}」</div>}
+      {chunk && (
+        <div className="ctx">
+          <Highlighted text={chunk.text} start={e.quoteStart} end={e.quoteEnd} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AnswerView({ answer }: { answer: Answer }) {
+  const chunks = useLiveQuery(() => db.chunks.bulkGet(answer.evidence.map((e) => e.chunkId)), [answer.id]);
+  const papers = useLiveQuery(() => db.papers.bulkGet(answer.evidence.map((e) => e.paperId)), [answer.id]);
+  const [active, setActive] = useState<string | null>(null);
+  const refs = useRef(new Map<string, HTMLDivElement>());
+  const evIndex = new Map(answer.evidence.map((e, i) => [e.id, i + 1]));
+
+  const goto = (id: string) => {
+    setActive(id);
+    refs.current.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  const groups: ClaimKind[] = ['fact', 'author_interpretation', 'ai_inference'];
+  return (
+    <>
+      <div className="section">
+        <h3><span className="grow">結論</span>
+          {answer.isMock && <MockBadge title="Mock provider 產生，非真實模型" />}
+          <span className="badge">池 v{answer.poolVersion}</span>
+        </h3>
+        <div className="small muted" style={{ marginBottom: 6 }}>
+          {answer.provider}/{answer.model} · {new Date(answer.createdAt).toLocaleString()}
+        </div>
+        {groups.map((g) => {
+          const list = answer.claims.filter((c) => c.kind === g);
+          if (!list.length) return null;
+          return (
+            <div key={g}>
+              <div className="group-title" title={KIND[g].desc}>{KIND[g].label} <span className="muted" style={{ fontWeight: 400 }}>· {KIND[g].desc}</span></div>
+              {list.map((c) => (
+                <div key={c.id} className={'claim kind-' + c.kind}>
+                  <div className="claim-head">
+                    <span className={'badge ' + STATUS[c.status].cls}>{STATUS[c.status].label}</span>
+                    {c.relation === 'refutes' && <span className="badge bad">反駁</span>}
+                    {c.evidenceIds.map((id) => (
+                      <span key={id} className="ref" onClick={() => goto(id)}>E{evIndex.get(id)}</span>
+                    ))}
+                  </div>
+                  <div>{c.text}</div>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+        <p className="small muted" style={{ marginBottom: 0 }}>
+          「引文已比對」只代表引文確實存在於原文，不代表它支持結論，請人工確認。
+        </p>
+      </div>
+
+      {answer.measurements.length > 0 && (
+        <div className="section">
+          <h3>數值</h3>
+          <table className="meas">
+            <thead><tr><th>數值</th><th>單位</th><th>基準</th><th>條件</th><th>出處</th></tr></thead>
+            <tbody>
+              {answer.measurements.map((m) => (
+                <tr key={m.id}>
+                  <td>{m.value ?? '—'}</td><td>{m.unit ?? '—'}</td><td>{m.baseline ?? <span className="muted">缺</span>}</td>
+                  <td>{m.conditions ?? <span className="muted">缺</span>}</td>
+                  <td>{m.evidenceId ? <span className="ref" onClick={() => goto(m.evidenceId!)}>E{evIndex.get(m.evidenceId)}</span> : <span className="badge bad">無出處</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="small muted" style={{ marginBottom: 0 }}>找數字的完成標準：數值、單位、基準、條件、出處齊全。缺欄位請回原文確認。</p>
+        </div>
+      )}
+
+      <div className="section">
+        <h3>原文證據（{answer.evidence.length}）</h3>
+        {answer.evidence.length === 0 && <div className="small muted">沒有找到可引用的段落。</div>}
+        {answer.evidence.map((e, i) => (
+          <EvidenceCard
+            key={e.id}
+            e={e}
+            index={i + 1}
+            chunk={chunks?.[i] ?? undefined}
+            paper={papers?.[i] ?? undefined}
+            active={active === e.id}
+            refEl={(el) => { if (el) refs.current.set(e.id, el); }}
+          />
+        ))}
+      </div>
+
+      {(answer.gaps.length > 0 || answer.limitations.length > 0) && (
+        <div className="section">
+          <h3>缺口與限制</h3>
+          <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+            {answer.gaps.map((g, i) => <li key={'g' + i}>{g}</li>)}
+            {answer.limitations.map((g, i) => <li key={'l' + i} className="muted">{g}</li>)}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function EvidencePanel({ questionId, onClose }: { questionId: string; onClose: () => void }) {
+  const toast = useToast();
+  const q = useLiveQuery(() => db.questions.get(questionId), [questionId]);
+  const answers = useLiveQuery(() => db.answers.where('questionId').equals(questionId).sortBy('createdAt'), [questionId]);
+  const [viewId, setViewId] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    setViewId(null);
+  }, [questionId]);
+  useEffect(() => {
+    if (q) {
+      setText(q.text);
+      setNotes(q.userNotes);
+      if (!q.text) setTimeout(() => textRef.current?.focus(), 50);
+    }
+  }, [q?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!q) return null;
+  const answer = answers?.find((a) => a.id === (viewId ?? q.latestAnswerId));
+
+  const saveText = () => text !== q.text && updateQuestion(q.id, { text });
+  const saveNotes = () => notes !== q.userNotes && updateQuestion(q.id, { userNotes: notes });
+
+  const togglePurpose = (p: Purpose) => {
+    const has = q.purposes.some((t) => t.purpose === p);
+    // 手動調整後，這張卡的所有標籤都視為使用者確認，AI 不再覆寫
+    const next = has ? q.purposes.filter((t) => t.purpose !== p) : [...q.purposes, { purpose: p, source: 'user' as const }];
+    updateQuestion(q.id, { purposes: next.map((t) => ({ purpose: t.purpose, source: 'user' as const })) });
+  };
+
+  const analyze = async () => {
+    await saveText();
+    if (!text.trim()) return toast('請先輸入問題', true);
+    setBusy(true);
+    try {
+      const a = await analyzeQuestion(getActiveProvider(), q.id);
+      setViewId(null);
+      const bad = a.claims.filter((c) => c.status !== 'ok').length;
+      toast(`完成：${a.evidence.length} 段證據${bad ? `，${bad} 項結論待查核／證據不足` : ''}`);
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="section">
+        <h3><span className="grow">問題便利貼</span>
+          <button className="btn ghost small" onClick={onClose}>關閉</button>
+        </h3>
+        <textarea
+          ref={textRef}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={saveText}
+          placeholder="一張便利貼一個問題，例如：VFA/鹼度比的警戒門檻是多少？"
+          style={{ fontSize: 15, fontWeight: 500 }}
+        />
+        <div className="small muted" style={{ margin: '10px 0 6px' }}>研究目的（可多選；虛線＝AI 建議，點選即確認為手動）</div>
+        <div className="row" style={{ gap: 6 }}>
+          {PURPOSES.map((p) => {
+            const tag = q.purposes.find((t) => t.purpose === p.id);
+            return (
+              <button key={p.id} className={'chip' + (tag ? ' on' : '')} title={`${p.hint}｜讀：${p.read}｜完成標準：${p.done}`} onClick={() => togglePurpose(p.id)}
+                style={tag?.source === 'ai' ? { borderStyle: 'dashed', background: 'var(--sunken)', color: 'var(--text)' } : undefined}>
+                {p.label}{tag?.source === 'ai' && <span className="src">AI{tag.isMock ? '·MOCK' : ''}</span>}
+              </button>
+            );
+          })}
+        </div>
+        {q.purposes.length > 0 && (
+          <div className="small muted" style={{ marginTop: 8 }}>
+            完成標準：{q.purposes.map((t) => PURPOSES.find((p) => p.id === t.purpose)!.done).join('；')}
+          </div>
+        )}
+        <div className="row" style={{ marginTop: 12 }}>
+          <button className="btn primary" onClick={analyze} disabled={busy}>
+            {busy ? '檢索中…' : q.latestAnswerId ? '重新檢索並回答' : '池內二次檢索並回答'}
+          </button>
+          <button className="btn ghost small danger" onClick={() => {
+            if (window.confirm('刪除這張便利貼及其所有答案？')) { deleteQuestion(q.id); onClose(); }
+          }}>刪除</button>
+        </div>
+        {q.keywords.length > 0 && (
+          <div className="small muted" style={{ marginTop: 8 }}>檢索關鍵字：{q.keywords.join(', ')}</div>
+        )}
+      </div>
+
+      {answers && answers.length > 1 && (
+        <div className="section">
+          <label className="field" style={{ margin: 0 }}>
+            <span>答案版本（舊版不會被改寫）</span>
+            <select value={answer?.id} onChange={(e) => setViewId(e.target.value)}>
+              {[...answers].reverse().map((a, i) => (
+                <option key={a.id} value={a.id}>
+                  v{answers.length - i} · {new Date(a.createdAt).toLocaleString()} · 池 v{a.poolVersion}{a.isMock ? ' · MOCK' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+
+      {answer && <AnswerView answer={answer} />}
+
+      <div className="section">
+        <h3>我的理解與審核</h3>
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="用自己的話寫下結論、疑問、要回原文確認的地方…" />
+        <label className="field" style={{ marginTop: 8 }}>
+          <span>人工審核狀態</span>
+          <select value={q.reviewStatus} onChange={(e) => updateQuestion(q.id, { reviewStatus: e.target.value as Question['reviewStatus'] })}>
+            {REVIEW.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select>
+        </label>
+      </div>
+    </>
+  );
+}

@@ -1,5 +1,7 @@
 // Grabit（自架的檔案庫）對外 API 客戶端：用成員自己的金鑰（gbt_…）查詢、下載、存入檔案。
 // 金鑰只存在這個瀏覽器，只會送到你填的 Grabit 網址。API 說明：grabit 專案的 docs/external-api.md
+import { touchPrefs } from '../sync/prefsClock';
+
 export interface GrabitSettings {
   /** 例如 https://grabit.xxx.workers.dev */
   url: string;
@@ -44,6 +46,7 @@ export function setGrabitSettings(s: GrabitSettings) {
   } catch {
     /* ignore */
   }
+  touchPrefs();
 }
 
 export const grabitReady = (s = getGrabitSettings()) => !!s.url.trim() && s.token.trim().startsWith('gbt_');

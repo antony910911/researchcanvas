@@ -1,4 +1,5 @@
 // 學術 API 的使用者設定（存在本機瀏覽器）。NCBI API key 為免費申請，可把速率上限從 3 次/秒提高到 10 次/秒。
+import { touchPrefs } from '../sync/prefsClock';
 import { setHostInterval } from './http';
 
 export interface SourceSettings {
@@ -24,6 +25,7 @@ export function setSourceSettings(s: SourceSettings) {
   } catch {
     /* ignore */
   }
+  touchPrefs();
   applySourceSettings();
 }
 

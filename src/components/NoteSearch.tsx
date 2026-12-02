@@ -63,8 +63,8 @@ export default function NoteSearch({ q, onClose, onAnswered }: { q: Question; on
   };
 
   /** 加入文獻池 → 取這幾篇的開放全文 → 重新回答這張便利貼 */
-  const addAndAnswer = async () => {
-    const ids = [...picked];
+  const addAndAnswer = async (only?: string[]) => {
+    const ids = only ?? [...picked];
     try {
       setStep(`加入文獻池（${ids.length} 篇）…`);
       const v = await addToPool(q.projectId, ids);
@@ -115,7 +115,7 @@ export default function NoteSearch({ q, onClose, onAnswered }: { q: Question; on
 
       {results && (
         <div style={{ marginTop: 10 }}>
-          <div className="small muted">找到 {results.length} 篇，其中 {fresh} 篇還不在文獻池。點標題看摘要，勾選相關的再加入。</div>
+          <div className="small muted">找到 {results.length} 篇，其中 {fresh} 篇還不在文獻池。可以一鍵全部加入，或點標題看摘要、只勾相關的再加入。</div>
           <div className="note-search-results">
             {results.map((p) => (
               <div key={p.id} className="result">
@@ -128,8 +128,12 @@ export default function NoteSearch({ q, onClose, onAnswered }: { q: Question; on
             ))}
           </div>
           <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn small primary" onClick={addAndAnswer} disabled={!!step || picked.size === 0}>
-              {step ?? `加入 ${picked.size} 篇並重新回答`}
+            <button className="btn small primary" onClick={() => addAndAnswer(results.filter((p) => !p.inPool).map((p) => p.id))} disabled={!!step || fresh === 0}
+              title="不用一篇篇勾，把這次找到、還不在文獻池的文獻全部加入">
+              {step ?? `全部加入（${fresh} 篇）並重新回答`}
+            </button>
+            <button className="btn small" onClick={() => addAndAnswer()} disabled={!!step || picked.size === 0}>
+              {`只加入勾選的 ${picked.size} 篇`}
             </button>
             <button className="btn ghost small" onClick={() => setResults(null)} disabled={!!step}>改檢索式</button>
           </div>

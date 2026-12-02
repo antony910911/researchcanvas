@@ -202,7 +202,8 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
 
         <h3 style={{ fontSize: 13, margin: '18px 0 6px' }}>文獻資料庫</h3>
         <div className="small muted">
-          PubMed 與 Europe PMC 皆免費、不需帳號。NCBI API key（免費申請）可把 PubMed 速率上限從每秒 3 次提高到 10 次；email 選填，只會送給 NCBI。
+          PubMed、Europe PMC、OpenAlex 都免費。NCBI API key（免費申請）可把 PubMed 速率上限從每秒 3 次提高到 10 次；email 選填，只會送給 NCBI。
+          OpenAlex 沒有 key 時，同一個網路（例如學校、公司）的所有人每天共用約 100 次檢索；免費註冊 openalex.org 後到帳號設定複製 API key 貼上，就有自己獨立、多很多的額度。
         </div>
         <div className="grid2" style={{ marginTop: 8 }}>
           <label className="field"><span>NCBI API key（選填）</span>
@@ -210,6 +211,9 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
           </label>
           <label className="field"><span>聯絡 email（選填）</span>
             <input type="text" value={src.ncbiEmail} onChange={(e) => saveSrc({ ncbiEmail: e.target.value.trim() })} autoComplete="off" />
+          </label>
+          <label className="field"><span>OpenAlex API key（建議填）</span>
+            <input type="text" value={src.openAlexApiKey} onChange={(e) => saveSrc({ openAlexApiKey: e.target.value.trim() })} autoComplete="off" />
           </label>
         </div>
 

@@ -16,7 +16,7 @@ export const FULLTEXT_LABEL: Record<FullTextStatus, { text: string; cls: string 
   parse_failed: { text: '解析失敗', cls: 'bad' },
 };
 
-const SOURCE_LABEL: Record<string, string> = { pubmed: 'PubMed', europepmc: 'Europe PMC', mock: 'MOCK 庫', pdf: 'PDF' };
+const SOURCE_LABEL: Record<string, string> = { pubmed: 'PubMed', europepmc: 'Europe PMC', openalex: 'OpenAlex', crossref: 'Crossref', mock: 'MOCK 庫', pdf: 'PDF' };
 
 export function PaperRow({ paper, action, viewer = true, children }: { paper: Paper; action?: React.ReactNode; viewer?: boolean; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);

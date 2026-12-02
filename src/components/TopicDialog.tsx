@@ -55,8 +55,12 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
       const t0 = Date.now();
       const { paperIds, note, totals } = await runSearch(source, project.id, text, kw, filters, limit);
       const secs = ((Date.now() - t0) / 1000).toFixed(1);
-      const tot = [totals.pubmed !== null && `PubMed 共 ${totals.pubmed.toLocaleString()} 篇符合`, totals.europepmc !== null && `Europe PMC 共 ${totals.europepmc.toLocaleString()} 篇`].filter(Boolean).join('、');
-      setTotalsText(tot ? `${tot}；依相關性各取前 ${limit} 篇，合併去重後 ${paperIds.length} 篇` : '');
+      const tot = [
+        totals.pubmed !== null && `PubMed ${totals.pubmed.toLocaleString()} 篇`,
+        totals.europepmc !== null && `Europe PMC ${totals.europepmc.toLocaleString()} 篇`,
+        totals.openalex !== null && `OpenAlex ${totals.openalex.toLocaleString()} 篇`,
+      ].filter(Boolean).join('、');
+      setTotalsText(tot ? `資料庫裡符合的總數：${tot}；依相關性合併去重後取前 ${limit} 篇，實際得到 ${paperIds.length} 篇` : '');
       toast(`取回 ${paperIds.length} 篇（${secs} 秒）${note ? '。' + note : ''}`);
       const papers = (await db.papers.bulkGet(paperIds)).filter((p): p is Paper => !!p);
       setResults(papers);
@@ -160,7 +164,7 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
               <label className="field"><span>排除詞（逗號分隔）</span>
                 <input type="text" value={filters.exclude} onChange={(e) => setFilters({ ...filters, exclude: e.target.value })} />
               </label>
-              <label className="field" title="每個資料庫依相關性取前幾篇。數量越多，搜尋、取全文和之後的 AI 比對都越久"><span>每個資料庫最多取幾篇</span>
+              <label className="field" title="合併去重後總共最多幾篇（不是每個資料庫各幾篇）。數量越多，搜尋、取全文和之後的 AI 比對都越久"><span>最多取幾篇（合計）</span>
                 <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
                   {[10, 25, 50, 100, 200, 500, 1000].map((n) => <option key={n} value={n}>{n}{n >= 200 ? '（較慢）' : ''}</option>)}
                 </select>
@@ -181,7 +185,7 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
 
       {results && (
         <div>
-          {totalsText && <div className="howto" style={{ marginBottom: 8 }}>{totalsText}。想要更多可以回上一步調高「每個資料庫最多取幾篇」。</div>}
+          {totalsText && <div className="howto" style={{ marginBottom: 8 }}>{totalsText}。符合的總數比得到的多時，可以回上一步調高「最多取幾篇」。</div>}
           <div className="small muted" style={{ marginBottom: 6 }}>點標題可展開摘要。請先篩掉不相關的文獻再選入文獻池。</div>
           {results.length === 0 && <div className="muted">沒有結果。試著減少概念或放寬篩選。</div>}
           {results.map((p) => (

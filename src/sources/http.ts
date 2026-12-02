@@ -79,6 +79,7 @@ export async function request(url: string, init: RequestInit2 = {}, opts: FetchO
         throw e;
       }
       const custom = isHttp && retryDelay ? retryDelay(e, attempt) : null;
+      if (custom !== null && custom < 0) throw e; // 呼叫端說不用重試
       await sleep(custom ?? 800 * 2 ** attempt);
     }
   }

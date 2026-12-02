@@ -114,3 +114,40 @@ describe('合併來源（無共同識別碼）', () => {
     expect(m[0].paper.externalIds.pmid).toBe('5');
   });
 });
+
+describe('OpenAlex', () => {
+  it('倒排索引還原摘要、識別碼正規化', async () => {
+    const { workToResult, invertedToText, buildOpenAlexFilter } = await import('../src/sources/openalex');
+    expect(invertedToText({ world: [1], hello: [0], again: [2] })).toBe('hello world again');
+    const r = workToResult(
+      {
+        id: 'https://openalex.org/W123',
+        doi: 'https://doi.org/10.1016/J.X.2020.1',
+        title: 'Soft sensor for <i>VFA</i>.',
+        publication_year: 2020,
+        ids: { pmid: 'https://pubmed.ncbi.nlm.nih.gov/555', pmcid: 'https://www.ncbi.nlm.nih.gov/pmc/articles/777' },
+        authorships: [{ author: { display_name: 'A B' } }],
+        primary_location: { source: { display_name: 'Water Research' } },
+        abstract_inverted_index: { Digestion: [0], works: [1] },
+      },
+      0,
+    );
+    expect(r.paper.externalIds).toEqual({ pmid: '555', pmcid: 'PMC777', doi: '10.1016/j.x.2020.1' });
+    expect(r.paper.title).toBe('Soft sensor for VFA');
+    expect(r.paper.journal).toBe('Water Research');
+    expect(r.chunks[0].text).toBe('Digestion works');
+    const f = buildOpenAlexFilter({ booleanQuery: '"anaerobic digestion"[tiab] AND VFA[MeSH]', terms: [], filters: { ...noFilters, yearFrom: 2018, exclude: 'rat' } });
+    expect(f).toBe('title_and_abstract.search:("anaerobic digestion" AND VFA) NOT (rat),publication_year:2018-');
+  });
+  it('三個來源合併：同一篇保留 Europe PMC，其次 PubMed', () => {
+    const mk = (source: 'pubmed' | 'europepmc' | 'openalex', doi: string, pmid: string | null = null) => {
+      const r = recordToResult({ id: 'x', source: 'MED', title: 'Paper ' + doi, abstractText: '' }, 0);
+      r.paper.source = source;
+      r.paper.externalIds = { pmid, pmcid: null, doi };
+      return r;
+    };
+    const m = mergeResults([mk('pubmed', '10.1/a', '1')], [mk('europepmc', '10.1/b')], [mk('openalex', '10.1/a'), mk('openalex', '10.1/c')]);
+    expect(m).toHaveLength(3);
+    expect(m.find((x) => x.paper.externalIds.doi === '10.1/a')!.paper.source).toBe('pubmed');
+  });
+});

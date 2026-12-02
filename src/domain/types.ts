@@ -26,7 +26,7 @@ export interface Project extends Base {
   aim?: string;
 }
 
-export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'pubmed+europepmc' | 'crossref' | 'pdf';
+export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'openalex' | 'pubmed+europepmc' | 'crossref' | 'pdf';
 
 export interface KeywordSet {
   concepts: string[];

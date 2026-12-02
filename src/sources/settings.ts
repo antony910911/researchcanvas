@@ -6,10 +6,12 @@ export interface SourceSettings {
   ncbiApiKey: string;
   /** NCBI 建議附上聯絡 email；選填，只送到 NCBI */
   ncbiEmail: string;
+  /** OpenAlex 免費 API key：沒有 key 時，同一個網路（IP）每天只有很少的免費額度，大家共用 */
+  openAlexApiKey: string;
 }
 
 const KEY = 'rc.sources';
-const DEFAULTS: SourceSettings = { ncbiApiKey: '', ncbiEmail: '' };
+const DEFAULTS: SourceSettings = { ncbiApiKey: '', ncbiEmail: '', openAlexApiKey: '' };
 
 export function getSourceSettings(): SourceSettings {
   try {

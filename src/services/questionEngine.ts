@@ -54,7 +54,7 @@ export async function draftFirstRound(
   if (!ids.length && opts.searchIfEmpty) {
     opts.onStep?.('組檢索式…');
     const kw = await suggestQuery(provider, projectId, topic);
-    opts.onStep?.('初步檢索 PubMed／Europe PMC…');
+    opts.onStep?.('初步檢索 PubMed／Europe PMC／OpenAlex…');
     const { paperIds } = await runSearch(opts.source, projectId, `［問題引擎］${topic}`, kw.data, NO_FILTERS, opts.limit ?? 15);
     if (paperIds.length) await addToPool(projectId, paperIds);
     searched = paperIds.length;

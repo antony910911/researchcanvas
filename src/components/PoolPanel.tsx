@@ -4,7 +4,7 @@ import { db } from '../db/db';
 import { poolPaperIds, removeFromPool, setPoolLocked } from '../db/repo';
 import type { FullTextStatus, Paper, Project, Question } from '../domain/types';
 import { useOpenPaper } from './PaperViewer';
-import { MockBadge, useToast } from './ui';
+import { Fold, MockBadge, useToast } from './ui';
 
 export const FULLTEXT_LABEL: Record<FullTextStatus, { text: string; cls: string }> = {
   full_text: { text: '全文', cls: 'ok' },
@@ -105,7 +105,7 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
         </div>
       </div>
 
-      <div className="section">
+      <Fold id="pool.papers" title={`文獻（${papers?.length ?? 0}）`}>
         {papers?.length === 0 && <div className="muted small">文獻池是空的。按「搜尋與加入」以自然語言建立檢索。</div>}
         {!!papers?.length && (
           <div className="howto" style={{ marginBottom: 8 }}>
@@ -140,10 +140,9 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
             ) : null}
           </PaperRow>
         ))}
-      </div>
+      </Fold>
 
-      <div className="section">
-        <h3>檢索紀錄</h3>
+      <Fold id="pool.runs" title={`檢索紀錄（${runs?.length ?? 0}）`}>
         {runs?.length === 0 && <div className="muted small">尚無</div>}
         {runs?.map((r) => (
           <div key={r.id} className="small" style={{ marginBottom: 10 }}>
@@ -157,7 +156,7 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
             <div className="muted">→ {r.resultPaperIds.length} 篇結果</div>
           </div>
         ))}
-      </div>
+      </Fold>
     </>
   );
 }

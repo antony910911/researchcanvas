@@ -166,6 +166,22 @@ describe('存到 Grabit', () => {
     expect((await db.papers.get(id))!.grabitSavedAt).toBeGreaterThan(0);
   });
 
+  it('指定雲端空間時，存檔會帶 storage；列出空間；舊版 Grabit 沒有這個 API 時回 null', async () => {
+    const { grabitSave, grabitStorages } = await import('../src/sources/grabit');
+    setGrabitSettings({ url: 'https://grabit.example.dev', token: 'gbt_abc', folder: '', storage: 10 });
+    const seen: { url: string; body?: unknown }[] = [];
+    globalThis.fetch = (vi.fn(async (u: string, init?: RequestInit) => {
+      seen.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (u.endsWith('/storages')) return new Response(JSON.stringify({ storages: [{ id: 10, name: 'Dropbox', type: 'dropbox', type_label: 'Dropbox', is_default: false, ready: true }] }));
+      return new Response(JSON.stringify({ duplicate: false, file: { id: 1 } }), { status: 201 });
+    }) as unknown as typeof fetch);
+    expect((await grabitStorages())![0].name).toBe('Dropbox');
+    await grabitSave({ name: 'a.md', text: 'x' });
+    expect(seen[1].body).toMatchObject({ storage: 10 });
+    globalThis.fetch = (vi.fn(async () => new Response(JSON.stringify({ message: '沒有這個 API' }), { status: 404 })) as unknown as typeof fetch);
+    expect(await grabitStorages()).toBeNull();
+  });
+
   it('PDF 拿不到時仍存 Markdown，並說明原因', async () => {
     const [id] = await upsertSourceResults([{
       score: 0,

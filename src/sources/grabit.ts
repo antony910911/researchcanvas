@@ -8,6 +8,17 @@ export interface GrabitSettings {
   token: string;
   /** 存到 Grabit 時放的資料夾（選填，不填就照 Grabit 的規則） */
   folder: string;
+  /** 存到哪個雲端空間（Grabit 的空間 id；null＝照 Grabit 的設定） */
+  storage?: number | null;
+}
+
+export interface GrabitStorage {
+  id: number;
+  name: string;
+  type: string;
+  type_label: string;
+  is_default: boolean;
+  ready: boolean;
 }
 
 export interface GrabitFile {
@@ -82,6 +93,16 @@ async function call<T>(path: string, init: RequestInit = {}, s = getGrabitSettin
 
 export const grabitMe = (s?: GrabitSettings) => call<{ email: string; name: string | null; role: 'admin' | 'editor' | 'viewer' }>('/me', {}, s);
 
+/** Grabit 的雲端空間（舊版 Grabit 沒有這個 API 時回傳 null） */
+export async function grabitStorages(s?: GrabitSettings): Promise<GrabitStorage[] | null> {
+  try {
+    return (await call<{ storages: GrabitStorage[] }>('/storages', {}, s)).storages;
+  } catch (e) {
+    if (/沒有這個 API|HTTP 404/.test((e as Error).message)) return null;
+    throw e;
+  }
+}
+
 export async function grabitFiles(q: string, offset = 0, limit = 50): Promise<{ files: GrabitFile[]; next_offset: number | null }> {
   const p = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (q.trim()) p.set('q', q.trim());
@@ -111,6 +132,6 @@ export interface GrabitSaveInput {
 
 export function grabitSave(input: GrabitSaveInput): Promise<GrabitSaveResult> {
   const s = getGrabitSettings();
-  const body = { ...input, ...(s.folder.trim() ? { folder: s.folder.trim() } : {}) };
+  const body = { ...input, ...(s.folder.trim() ? { folder: s.folder.trim() } : {}), ...(s.storage ? { storage: s.storage } : {}) };
   return call('/files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }

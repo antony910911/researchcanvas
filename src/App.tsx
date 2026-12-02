@@ -169,10 +169,10 @@ function Workspace() {
           </span>
           <span className="brand-text">Research Canvas</span>
         </span>
+        <div className="tb-scroll">
         <select
           value={projectId ?? ''}
           onChange={(e) => setProjectId(e.target.value || null)}
-          style={{ width: 'auto', maxWidth: 260 }}
           aria-label="選擇專案"
         >
           {!projects?.length && <option value="">（尚無專案）</option>}
@@ -188,10 +188,15 @@ function Workspace() {
         <button className="btn" onClick={classify} disabled={!project || busy} title="縱觀整個白板，歸納每張便利貼的研究目的">
           歸納目的
         </button>
+        </div>
         <span className="spacer" />
         <details className="menu" onClick={(e) => (e.target as HTMLElement).closest('button') && (e.currentTarget.open = false)}>
           <summary className="btn ghost">📁 檔案</summary>
           <div className="menu-pop">
+            <button className="btn ghost only-narrow" onClick={() => setTopicOpen(true)} disabled={!project}>主題與檢索</button>
+            <button className="btn ghost only-narrow" onClick={() => setImportOpen(true)} disabled={!project}>匯入 ChatGPT</button>
+            <button className="btn ghost only-narrow" onClick={classify} disabled={!project || busy}>歸納目的</button>
+            <hr className="only-narrow" />
             <button className="btn ghost" onClick={() => doExport('md')} disabled={!project}>匯出 Markdown 報告</button>
             <button className="btn ghost" onClick={() => doExport('json')} disabled={!project}>匯出 JSON 備份</button>
             <button className="btn ghost" onClick={() => fileRef.current?.click()}>從 JSON 匯入專案…</button>
@@ -203,7 +208,7 @@ function Workspace() {
           e.target.value = '';
         }} />
         {sync && (
-          <button className={'badge ' + sync.cls} style={{ border: 0, cursor: 'pointer' }} title={sync.title} onClick={() => setSettingsOpen(true)}>
+          <button className={'badge sync-badge ' + sync.cls} style={{ border: 0, cursor: 'pointer' }} title={sync.title} onClick={() => setSettingsOpen(true)}>
             {sync.text}
           </button>
         )}

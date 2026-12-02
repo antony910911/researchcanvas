@@ -1,51 +1,190 @@
 import { useState } from 'react';
+import { listGeminiModels } from '../ai/gemini';
 import { getActiveProvider, PROVIDERS, setActiveProvider } from '../ai/registry';
+import { getAISettings, setAISettings, type AISettings } from '../ai/settings';
 import type { HealthStatus, ProviderId } from '../ai/types';
 import { getSourceSettings, setSourceSettings } from '../sources/settings';
 import { Dialog } from './ui';
 
+const GEMINI_MODELS = [
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash（建議）' },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite（較快、額度較多）' },
+  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro（較強，免費額度很少）' },
+];
+
+/** 偏好穩定版 Flash（非 lite / preview / exp），版本號最大者 */
+export function pickDefaultGemini(list: { id: string }[]): string {
+  const ver = (id: string) => Number(id.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+  const stable = list.filter((m) => /flash/.test(m.id) && !/lite|preview|exp|latest|\d{3,}$/.test(m.id));
+  const pool = stable.length ? stable : list;
+  return [...pool].sort((a, b) => ver(b.id) - ver(a.id))[0].id;
+}
+
+const ORIGIN = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+
 export default function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [active, setActive] = useState<ProviderId>(getActiveProvider().id);
-  const [health, setHealth] = useState<Record<string, HealthStatus>>({});
+  const [health, setHealth] = useState<Record<string, HealthStatus | 'testing'>>({});
+  const [ai, setAi] = useState<AISettings>(getAISettings());
+  const [models, setModels] = useState(GEMINI_MODELS);
+  const [showKey, setShowKey] = useState(false);
   const [src, setSrc] = useState(getSourceSettings());
+
   const saveSrc = (patch: Partial<typeof src>) => {
     const next = { ...src, ...patch };
     setSrc(next);
     setSourceSettings(next);
   };
+  const saveAi = (next: AISettings) => {
+    setAi(next);
+    setAISettings(next);
+  };
+  const gemini = (patch: Partial<AISettings['gemini']>) => saveAi({ ...ai, gemini: { ...ai.gemini, ...patch } });
+  const ollama = (patch: Partial<AISettings['ollama']>) => saveAi({ ...ai, ollama: { ...ai.ollama, ...patch } });
+
+  const choose = (id: ProviderId) => {
+    setActive(id);
+    setActiveProvider(id);
+  };
 
   const test = async (id: ProviderId) => {
     const p = PROVIDERS.find((x) => x.id === id)!;
-    setHealth({ ...health, [id]: await p.healthCheck() });
+    setHealth((h) => ({ ...h, [id]: 'testing' }));
+    if (id === 'gemini') {
+      // 先列出此金鑰可用的模型；目前選的模型已下架時，自動改選最新的 Flash
+      try {
+        const list = await listGeminiModels(ai.gemini.apiKey);
+        if (list.length) {
+          setModels(list);
+          if (!list.some((m) => m.id === ai.gemini.model)) {
+            const pick = pickDefaultGemini(list);
+            gemini({ model: pick }); // 已寫入本機設定，healthCheck 會讀到新模型
+          }
+        }
+      } catch {
+        /* 交給 healthCheck 顯示錯誤 */
+      }
+    }
+    const r = await p.healthCheck();
+    setHealth((h) => ({ ...h, [id]: r }));
   };
+
+  const Health = ({ id }: { id: ProviderId }) => {
+    const h = health[id];
+    if (!h) return null;
+    if (h === 'testing') return <span className="badge">測試中…</span>;
+    return <span className={'badge ' + (h.ok ? 'ok' : 'bad')} style={{ whiteSpace: 'normal' }}>{h.message}</span>;
+  };
+
+  const Radio = ({ id, children }: { id: ProviderId; children: React.ReactNode }) => (
+    <label className="row" style={{ gap: 8, fontWeight: 600 }}>
+      <input type="radio" name="provider" checked={active === id} onChange={() => choose(id)} />
+      {children}
+    </label>
+  );
+
+  const box = { border: '1px solid var(--border)', borderRadius: 8, padding: 10 } as const;
 
   return (
     <Dialog title="設定" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>完成</button>}>
       <div className="stack">
+        <h3 style={{ fontSize: 13, margin: '0 0 4px' }}>AI 模型（皆免費）</h3>
         <div className="small muted">
-          AI 模型透過 adapter 介面切換。M0 只有 Mock 可用；Claude / GPT / Gemini / Ollama 將在 M2 實作，
-          雲端模型的 API key 只會存在金鑰代理（伺服器或本機服務），不會存在瀏覽器。
+          AI 負責拆關鍵字、歸納目的、在文獻池內回答，以及判斷原文是否支持 ChatGPT 的主張。
+          不論用哪個模型，引文都必須逐字存在於原文（證據閘門），文獻資訊一律取自資料庫。
         </div>
-        {PROVIDERS.map((p) => (
-          <div key={p.id} className="row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--sunken)', padding: '6px 0' }}>
-            <label className="row" style={{ gap: 8, opacity: p.implemented ? 1 : 0.55 }}>
-              <input
-                type="radio"
-                name="provider"
-                disabled={!p.implemented}
-                checked={active === p.id}
-                onChange={() => { setActive(p.id); setActiveProvider(p.id); }}
-              />
-              {p.label}
-              {!p.implemented && <span className="badge">M2</span>}
-              {p.isMock && <span className="badge mock">MOCK</span>}
-            </label>
+
+        {/* Gemini */}
+        <div style={box} className="stack">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <Radio id="gemini">Google Gemini（免費層）<span className="badge">iPad／Mac／Windows</span></Radio>
             <span className="row" style={{ gap: 6 }}>
-              {health[p.id] && <span className={'badge ' + (health[p.id].ok ? 'ok' : 'bad')}>{health[p.id].message}</span>}
-              <button className="btn small" onClick={() => test(p.id)}>連線測試</button>
+              <Health id="gemini" />
+              <button className="btn small" onClick={() => test('gemini')} disabled={!ai.gemini.apiKey}>連線測試</button>
             </span>
           </div>
-        ))}
+          <div className="grid2">
+            <label className="field"><span>API 金鑰</span>
+              <span className="row" style={{ gap: 4 }}>
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={ai.gemini.apiKey}
+                  onChange={(e) => gemini({ apiKey: e.target.value.trim() })}
+                  placeholder="AIza…"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button className="btn ghost small" onClick={() => setShowKey((v) => !v)}>{showKey ? '隱藏' : '顯示'}</button>
+              </span>
+            </label>
+            <label className="field"><span>模型</span>
+              <select value={ai.gemini.model} onChange={(e) => gemini({ model: e.target.value })}>
+                {!models.some((m) => m.id === ai.gemini.model) && <option value={ai.gemini.model}>{ai.gemini.model}</option>}
+                {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>每分鐘最多呼叫次數</span>
+              <input type="number" min={1} max={60} value={ai.gemini.rpm} onChange={(e) => gemini({ rpm: Math.max(1, Number(e.target.value) || 1) })} />
+            </label>
+          </div>
+          <div className="howto">
+            <strong>如何取得免費金鑰（約 1 分鐘）</strong>
+            <ol>
+              <li>用 Google 帳號登入 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio → Get API key</a></li>
+              <li>按「Create API key」，複製以 <code>AIza</code> 開頭的金鑰，貼到上方</li>
+              <li>按「連線測試」，成功後選取 Gemini</li>
+            </ol>
+            <strong>免費層的限制</strong>
+            <ul style={{ margin: '4px 0', paddingLeft: 18 }}>
+              <li>有每分鐘與每日次數上限（依模型而異，Flash 約每分鐘 10 次）。超過時會自動等待重試，仍失敗會清楚提示，不會改用 Mock。</li>
+              <li>匯入 ChatGPT 對話時，每句主張約用 2 次呼叫；長對話可能要等幾分鐘或分天進行。</li>
+              <li><strong>隱私：</strong>Google 可能用免費層的輸入內容改進產品（含人工審閱）。未發表的資料、病人資料等機密內容請改用 Ollama。</li>
+              <li>金鑰只存在這台裝置的瀏覽器，直接送到 Google，不經過任何其他伺服器。請勿在共用電腦上儲存。</li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Ollama */}
+        <div style={box} className="stack">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <Radio id="ollama">Ollama（本機執行）<span className="badge">Mac／Windows</span></Radio>
+            <span className="row" style={{ gap: 6 }}>
+              <Health id="ollama" />
+              <button className="btn small" onClick={() => test('ollama')}>連線測試</button>
+            </span>
+          </div>
+          <div className="grid2">
+            <label className="field"><span>Ollama 網址</span>
+              <input type="text" value={ai.ollama.baseUrl} onChange={(e) => ollama({ baseUrl: e.target.value.trim() })} autoComplete="off" />
+            </label>
+            <label className="field"><span>模型名稱</span>
+              <input type="text" value={ai.ollama.model} onChange={(e) => ollama({ model: e.target.value.trim() })} autoComplete="off" />
+            </label>
+          </div>
+          <div className="howto">
+            完全免費、資料不離開電腦，但需要電腦夠力（建議 16 GB 記憶體以上），速度比雲端慢。iPad 無法執行。
+            <ol>
+              <li>到 <a href="https://ollama.com/download" target="_blank" rel="noreferrer">ollama.com</a> 下載安裝</li>
+              <li>終端機執行 <code>ollama pull {ai.ollama.model || 'qwen2.5:7b'}</code>（qwen2.5 中英文都不錯）</li>
+              <li>允許本網站呼叫 Ollama，再重新啟動 Ollama：
+                <br />Mac：<code>launchctl setenv OLLAMA_ORIGINS "{ORIGIN}"</code>
+                <br />Windows：<code>setx OLLAMA_ORIGINS "{ORIGIN}"</code>
+              </li>
+            </ol>
+            若本網站是 https 網址，部分瀏覽器（如 Safari）會擋下對 http://localhost 的呼叫；此時請在本機用 <code>npm run dev</code> 開啟。
+          </div>
+        </div>
+
+        {/* Mock 與日後付費 */}
+        <div style={box}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <Radio id="mock">Mock（規則模擬，離線）<span className="badge mock">MOCK</span></Radio>
+          </div>
+          <div className="small muted" style={{ marginTop: 4 }}>
+            不呼叫任何模型，結果會標示 MOCK。Claude 與 OpenAI GPT 為付費服務，介面已預留，日後需要時再加入。
+          </div>
+        </div>
+
         <h3 style={{ fontSize: 13, margin: '18px 0 6px' }}>文獻資料庫</h3>
         <div className="small muted">
           PubMed 與 Europe PMC 皆免費、不需帳號。NCBI API key（免費申請）可把 PubMed 速率上限從每秒 3 次提高到 10 次；email 選填，只會送給 NCBI。

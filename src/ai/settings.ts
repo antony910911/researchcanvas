@@ -1,0 +1,28 @@
+// AI 模型設定（存在這台裝置的瀏覽器）。
+export interface AISettings {
+  gemini: { apiKey: string; model: string; rpm: number };
+  ollama: { baseUrl: string; model: string };
+}
+
+const KEY = 'rc.ai';
+export const DEFAULT_AI: AISettings = {
+  gemini: { apiKey: '', model: 'gemini-2.5-flash', rpm: 8 },
+  ollama: { baseUrl: 'http://localhost:11434', model: 'qwen2.5:7b' },
+};
+
+export function getAISettings(): AISettings {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return { gemini: { ...DEFAULT_AI.gemini, ...s.gemini }, ollama: { ...DEFAULT_AI.ollama, ...s.ollama } };
+  } catch {
+    return DEFAULT_AI;
+  }
+}
+
+export function setAISettings(s: AISettings) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* ignore */
+  }
+}

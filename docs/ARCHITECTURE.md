@@ -12,7 +12,7 @@
 | 區分三種陳述 | `fact`（直接觀察／原文事實）、`author_interpretation`（作者解釋）、`ai_inference`（AI 推論） |
 | 免費、開源、低成本 | 前端全部 MIT/Apache 套件；M0 不需要任何後端或付費服務 |
 | Local-first | 資料先存在瀏覽器 IndexedDB，可完整匯出／匯入 JSON；同步延至 M3 |
-| 模型可替換 | 所有 AI 呼叫經 `AIProvider` 介面；M0 只有明確標示的 Mock provider |
+| 模型可替換 | 所有 AI 呼叫經 `AIProvider` 介面；目前有 Gemini（免費層）、Ollama（本機）與明確標示的 Mock |
 | 模擬資料明確標示 | Mock 文獻 ID 以 `MOCK-` 開頭、標題前綴 `[MOCK]`；Mock AI 輸出帶 `isMock: true` 並在 UI 顯示 MOCK 徽章 |
 
 ## 2. 與規格書的技術差異（刻意調整）
@@ -41,15 +41,15 @@ M3 同步預定使用 Supabase 免費方案（或自架 PocketBase / Postgres）
 ├───────────────┬───────────────────────┬────────────────────────┬────────────────────────────┤
 │ ai/           │ sources/              │ evidence/              │ db/                        │
 │ AIProvider    │ LiteratureSource      │ 證據安全閘門           │ Dexie schema、repo、        │
-│ - mock (M0)   │ - mock (M0)           │ 段落檢索（M0: 詞彙）   │ 匯出 JSON / Markdown        │
+│ - mock        │ - mock (M0)           │ 段落檢索（M0: 詞彙）   │ 匯出 JSON / Markdown        │
 │ - claude (M2) │ - pubmed (M1 ✓)       │ 正規化比對             │                            │
 │ - openai (M2) │ - europepmc (M1 ✓)    │                        │                            │
-│ - gemini (M2) │ - openalex (V2)       │                        │                            │
-│ - ollama (M2) │                       │                        │                            │
+│ - gemini ✓    │ - openalex (V2)       │                        │                            │
+│ - ollama ✓    │                       │                        │                            │
 └───────────────┴───────────────────────┴────────────────────────┴────────────────────────────┘
                  │ M1：PubMed E-utilities / Europe PMC REST（皆免費、支援瀏覽器 CORS 直連，遵守速率限制）
-                 │ M2 起：雲端模型 API 需經「金鑰代理」（Cloudflare Worker 免費層或本機服務），
-                 │        瀏覽器不得持有 API key；Ollama 走本機。
+                 │ M2：Gemini 免費層由瀏覽器直連（使用者自己的免費金鑰，只存本機）；Ollama 走本機。
+                 │     付費模型（Claude / GPT）日後經「金鑰代理」呼叫，瀏覽器不持有付費金鑰。
 ```
 
 ### 3.1 AI Provider 介面（`src/ai/types.ts`）
@@ -117,5 +117,9 @@ interface LiteratureSource {
 ## 5. 安全與隱私
 
 - M0 不連任何外部服務，資料只在本機瀏覽器。
-- M2 雲端模型：API key 存在金鑰代理端，不進瀏覽器；「機密模式」只允許 Ollama。
+- Gemini 免費層：金鑰由使用者自行申請、只存在該裝置的 localStorage，以 `x-goog-api-key` 標頭直接送到 Google（不放網址、不經其他伺服器）。
+  決策理由：免費層金鑰沒有帳單風險，且不需架設伺服器即可在 iPad 使用；代價是共用電腦上可能被讀取，設定頁已提示。
+  Google 可能使用免費層內容改進產品 → 機密資料請用 Ollama。
+- 付費模型（日後）：API key 存在金鑰代理端，不進瀏覽器。
+- 每次 AI 呼叫記錄於 `modelRuns`（任務、模型、token 數、成功與否，不記錄正文）。
 - 匯出檔為使用者自行保管的 JSON；匯入時以 schema 版本檢查。

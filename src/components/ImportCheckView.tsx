@@ -15,12 +15,20 @@ export const REF_STATUS: Record<RefStatus, { label: string; cls: string }> = {
 
 export const VERDICT: Record<ClaimVerdict, { label: string; cls: string; desc: string }> = {
   pending: { label: '尚未核實', cls: '', desc: '' },
-  passage_full_text: { label: '全文中找到相關段落', cls: 'ok', desc: '已在開放全文中找到談同一件事的段落；是否真的支持，請閱讀後判斷。' },
+  passage_full_text: { label: '全文中找到相關段落', cls: 'ok', desc: '已在開放全文中找到談同一件事的段落；是否真的支持，請看 AI 判斷或閱讀後自行判斷。' },
   passage_abstract: { label: '僅摘要核實', cls: 'warn', desc: '只有摘要可讀，在摘要中找到相關段落；細節（條件、數值）需回全文確認。' },
   no_passage: { label: '原文未見相關段落', cls: 'warn', desc: '引用的文獻存在，但在可讀到的原文中找不到相關段落。不代表主張錯，但目前沒有證據。' },
+  contradicted: { label: '原文與主張相反', cls: 'bad', desc: 'AI 判斷引用文獻的原文與 ChatGPT 的說法相反。請開啟原文確認。' },
   refs_not_found: { label: '引用文獻找不到', cls: 'bad', desc: '這句話引用的文獻在資料庫中找不到（可能虛構），主張沒有可查證的來源。' },
   no_citation: { label: 'ChatGPT 未提供出處', cls: '', desc: 'ChatGPT 沒有為這句話（或整段回答）提供任何文獻。' },
 };
+
+const JUDGE = {
+  supports: { label: '支持', cls: 'ok' },
+  partial: { label: '部分支持', cls: 'warn' },
+  contradicts: { label: '相反', cls: 'bad' },
+  unrelated: { label: '無關', cls: '' },
+} as const;
 
 export function importSummary(check: ImportCheck) {
   const c: Record<RefStatus, number> = { pending: 0, verified: 0, mismatch: 0, not_found: 0, unverifiable: 0, error: 0 };
@@ -88,6 +96,19 @@ export default function ImportCheckView({ check }: { check: ImportCheck }) {
                 {c.scope === 'answer' && <span className="small muted">（句中未標出處，以整段回答所列文獻比對）</span>}
               </div>
               <div><span className="muted small">ChatGPT：</span>{c.text}</div>
+              {c.judgement && (
+                <div className="small" style={{ marginTop: 4 }}>
+                  {c.judgement.error ? (
+                    <span style={{ color: 'var(--bad)' }}>AI 判斷失敗（以下僅為字面比對）：{c.judgement.error}</span>
+                  ) : (
+                    <>
+                      <span className={'badge ' + JUDGE[c.judgement.verdict!].cls}>AI 判斷：{JUDGE[c.judgement.verdict!].label}</span>{' '}
+                      {c.judgement.rationale}
+                      <span className="muted">（{c.judgement.model}，需人工確認{c.judgement.quoteReplaced ? '；模型引文未逐字存在於原文，已改列字面最相關的句子' : ''}）</span>
+                    </>
+                  )}
+                </div>
+              )}
               {c.evidence && (
                 <div className="ev" style={{ marginTop: 6 }}>
                   <div className="row" style={{ gap: 4 }}>
@@ -106,7 +127,7 @@ export default function ImportCheckView({ check }: { check: ImportCheck }) {
           );
         })}
         <p className="small muted" style={{ marginBottom: 0 }}>
-          「找到相關段落」只代表原文在談同一件事，不代表支持 ChatGPT 的說法；請開啟原文判斷後，在下方填寫審核狀態。
+          「找到相關段落」只代表原文在談同一件事；「AI 判斷」是模型的意見，也可能出錯。請開啟原文確認後，在下方填寫審核狀態。
         </p>
       </div>
 

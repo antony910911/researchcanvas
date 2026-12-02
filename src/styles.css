@@ -468,3 +468,19 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .auto-step .auto-icon { width: 14px; text-align: center; font-weight: 800; }
 .auto-step.answered .auto-icon, .auto-step.followed .auto-icon { color: var(--ok); }
 .auto-step.insufficient .auto-icon, .auto-step.error .auto-icon { color: var(--bad); }
+
+/* 白板總覽：精簡版 */
+.ov-title { display: inline-flex; align-items: center; gap: 6px; }
+.ov-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--border-strong); flex: none; }
+.ov-dot.p-map { background: var(--p-map); } .ov-dot.p-method { background: var(--p-method); }
+.ov-dot.p-number { background: var(--p-number); } .ov-dot.p-gap { background: var(--p-gap); }
+.ov-bar { display: inline-flex; width: 64px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--sunken); flex: none; }
+.ov-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ov-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: var(--text); text-align: left; padding: 5px 4px; border-radius: 6px; cursor: pointer; font-size: calc(12.5px * var(--fs)); }
+.ov-item:hover { background: var(--sunken); }
+.ov-item.dropped { opacity: 0.5; }
+.ov-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-st { width: 14px; text-align: center; font-weight: 800; color: var(--text-2); flex: none; }
+.ov-st.ok { color: var(--ok); } .ov-st.bad { color: var(--bad); } .ov-st.warn { color: var(--warn, #f0b429); }
+.ov-legend span { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; white-space: nowrap; }
+.ov-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }

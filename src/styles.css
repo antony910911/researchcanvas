@@ -424,3 +424,14 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .fold.open .fold-caret { transform: rotate(90deg); }
 .fold-toggle:hover .fold-caret { color: var(--text); }
 .fold-dot { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+
+/* 匯入 PDF／Grabit */
+.warn-text { color: var(--warn); }
+.grabit-list { max-height: 320px; overflow: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.grabit-file { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.grabit-file:last-child { border-bottom: 0; }
+.grabit-file:hover { background: var(--surface-2); }
+.grabit-file .grow { display: flex; flex-direction: column; min-width: 0; }
+.grabit-file .name { overflow-wrap: anywhere; }
+.grabit-list > .btn, .grabit-list > .muted { margin: 8px 10px; }
+.grabit-report { margin-top: 12px; display: grid; gap: 8px; max-height: 240px; overflow: auto; }

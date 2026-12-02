@@ -5,6 +5,7 @@ import { getActiveProvider, PROVIDERS, setActiveProvider } from '../ai/registry'
 import { getAISettings, setAISettings, type AISettings } from '../ai/settings';
 import type { HealthStatus, ProviderId } from '../ai/types';
 import { getSourceSettings, setSourceSettings } from '../sources/settings';
+import GrabitSettingsPanel from './GrabitSettings';
 import LookSettings from './LookSettings';
 import SyncSettings from './SyncSettings';
 import { Dialog } from './ui';
@@ -211,6 +212,10 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
             <input type="text" value={src.ncbiEmail} onChange={(e) => saveSrc({ ncbiEmail: e.target.value.trim() })} autoComplete="off" />
           </label>
         </div>
+
+        <h3 style={{ fontSize: 13, margin: '18px 0 6px' }}>Grabit（檔案庫）</h3>
+        <GrabitSettingsPanel />
+
         <div className="small muted" style={{ marginTop: 12 }}>
           資料儲存：存在此瀏覽器的 IndexedDB（本機）；開啟跨裝置同步後會同時存到你的 Cloudflare。仍建議定期「匯出 JSON」備份。
         </div>

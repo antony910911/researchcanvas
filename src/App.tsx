@@ -221,7 +221,7 @@ function Workspace() {
         {leftOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setLeftOpen(false)} />}
         <aside className="panel left">
           {project ? (
-            <PoolPanel project={project} onSelectNote={selectQuestion} onOpenTopic={() => setTopicOpen(true)} onFetchFullText={() => fetchFullTexts()} ftProgress={ftProgress} />
+            <PoolPanel project={project} onSelectNote={selectQuestion} onOpenTopic={() => setTopicOpen(true)} onFetchFullText={() => fetchFullTexts()} ftProgress={ftProgress} onOpenSettings={() => setSettingsOpen(true)} />
           ) : (
             <div className="section muted">尚未選擇專案</div>
           )}

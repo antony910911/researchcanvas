@@ -67,6 +67,10 @@ export interface Paper extends Base {
   /** 最近一次嘗試取得全文的時間與結果說明 */
   fullTextCheckedAt?: number | null;
   fullTextNote?: string | null;
+  /** 從 Grabit 匯入的 PDF：Grabit 檔案 id */
+  grabitFileId?: number | null;
+  /** 最近一次存到 Grabit 的時間 */
+  grabitSavedAt?: number | null;
 }
 
 export type Section =

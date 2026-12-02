@@ -1,6 +1,6 @@
 // 結構化輸出驗證：模型回傳格式不合法時拋錯（不靜默修補、不切換服務）
 import type { ClaimKind, Purpose } from '../domain/types';
-import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput } from './types';
+import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, JudgeOutput } from './types';
 
 class SchemaError extends Error {
   constructor(msg: string) {
@@ -86,4 +86,34 @@ export function validateAnswer(v: unknown): AnswerOutput {
     limitations: strArr(v.limitations, 'limitations'),
     gaps: strArr(v.gaps, 'gaps'),
   };
+}
+
+export function validateJudge(v: unknown): JudgeOutput {
+  if (!isObj(v)) throw new SchemaError('必須是物件');
+  const verdict = str(v.verdict, 'verdict');
+  if (!['supports', 'partial', 'contradicts', 'unrelated'].includes(verdict)) throw new SchemaError('verdict 未知');
+  return {
+    verdict: verdict as JudgeOutput['verdict'],
+    chunkId: nullable(v.chunkId, isStr, 'chunkId'),
+    quote: nullable(v.quote, isStr, 'quote'),
+    rationale: str(v.rationale, 'rationale'),
+  };
+}
+
+/** 從模型回傳文字取出 JSON（容許 ```json 區塊） */
+export function parseModelJson(text: string): unknown {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try {
+    return JSON.parse(t);
+  } catch {
+    const m = t.match(/\{[\s\S]*\}/);
+    if (m) {
+      try {
+        return JSON.parse(m[0]);
+      } catch {
+        /* fallthrough */
+      }
+    }
+    throw new SchemaError('模型沒有回傳合法的 JSON');
+  }
 }

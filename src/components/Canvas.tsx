@@ -59,6 +59,10 @@ const QuestionNode = memo(function QuestionNode({ data, selected }: NodeProps<QN
             {s.verified > 0 && <span className="badge ok">一致 {s.verified}</span>}
             {s.mismatch > 0 && <span className="badge warn">不符 {s.mismatch}</span>}
             {s.not_found > 0 && <span className="badge bad">可能虛構 {s.not_found}</span>}
+            {(() => {
+              const n = q.importCheck.claims.filter((c) => c.verdict === 'contradicted').length;
+              return n > 0 && <span className="badge bad">原文相反 {n}</span>;
+            })()}
           </div>
         );
       })()}

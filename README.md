@@ -3,9 +3,19 @@
 AI 證據導向研究工作台。以「研究問題」為基本單位：先建立可控的文獻池，再在白板上用便利貼提問、
 於池內二次檢索、追溯原文證據，最後收斂成可驗證的研究構想。
 
-> **目前版本：M1.5**
+> **目前版本：M2（免費 AI）**
 > 文獻來自真實的 **PubMed** 與 **Europe PMC**（免費、不需帳號），可自動取得開放取用全文。
-> AI（關鍵字萃取、回答、目的分類）仍為 **MOCK 規則模擬**，介面會清楚標示；真實模型於 M2 串接。
+> AI 可用 **Google Gemini 免費層**（iPad／Mac／Windows，需自行申請免費金鑰）或 **Ollama**（Mac／Windows 本機）；
+> 未設定時為 **MOCK 規則模擬**，介面會清楚標示。
+
+### 接上免費 AI
+
+1. 到 [Google AI Studio](https://aistudio.google.com/apikey) 用 Google 帳號按「Create API key」（免費，不需信用卡）。
+2. 開啟本工具 →「設定」→ 貼上金鑰 →「連線測試」→ 選取 Gemini。
+3. 免費層有每分鐘／每日次數上限；Google 可能用免費層內容改進產品，**機密資料請改用 Ollama**。
+   金鑰只存在該裝置的瀏覽器，直接送到 Google。
+
+Ollama：安裝後執行 `ollama pull qwen2.5:7b`，並設定 `OLLAMA_ORIGINS` 允許本網站（設定頁有指令）。
 
 ## 快速開始
 
@@ -14,7 +24,7 @@ AI 證據導向研究工作台。以「研究問題」為基本單位：先建�
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 單元測試（證據閘門、Mock 流程、匯出入、文獻池版本、PubMed/Europe PMC 解析）
+npm test           # 單元測試（證據閘門、Mock 流程、匯出入、PubMed/Europe PMC 解析、Gemini/Ollama adapter）
 LIVE=1 npx vitest run tests/live.test.ts   # 連線真實 API 的測試（需網路）
 npm run build      # 產生靜態 PWA 到 dist/
 npm run preview    # 預覽建置結果
@@ -29,13 +39,13 @@ npm run preview    # 預覽建置結果
 `dist/` 是純靜態網站，可免費部署到 GitHub Pages 或 Cloudflare Pages。
 iPad 以 Safari 開啟後「分享 → 加入主畫面」，即可像 App 一樣全螢幕使用。
 
-## M0 可以做什麼
+## 可以做什麼
 
 | 功能 | 說明 |
 |---|---|
 | 主題與檢索 | 自然語言問題 → 萃取概念／同義詞／MeSH／布林檢索式（可編輯）→ 篩選年份、綜述、排除詞 → 搜尋 PubMed + Europe PMC（以 PMID/DOI 去重）→ 勾選加入文獻池 |
 | 開放全文 | 加入文獻池後自動從 Europe PMC 取得開放取用全文並依章節切段；沒有開放全文者標示「僅摘要」 |
-| ChatGPT 對話匯入 | 貼上對話或上傳 `conversations.json`；每輪問答變成便利貼，回答中的引用逐筆到 PubMed／Europe PMC／Crossref 查證（一致／書目不符／可能虛構／資訊不足），並在原文中找出與每句主張相關的段落（標示全文或僅摘要） |
+| ChatGPT 對話匯入 | 貼上對話或上傳 `conversations.json`；每輪問答變成便利貼，回答中的引用逐筆到 PubMed／Europe PMC／Crossref 查證（一致／書目不符／可能虛構／資訊不足），並在原文中找出與每句主張相關的段落（標示全文或僅摘要）；使用 Gemini／Ollama 時，AI 另外判斷段落是支持、部分支持、相反或無關 |
 | 原文查看器 | 依章節閱讀段落，從證據一鍵跳到原文並高亮引文，附 PubMed／Europe PMC／DOI 連結 |
 | 文獻池 | 版本化；鎖定後再加入文獻會建立新版本，舊答案仍對應舊版本。顯示全文／僅摘要狀態 |
 | 研究白板 | 拖拉便利貼、雙指或滾輪縮放、平移、拉線建立關聯、雙擊空白處新增、Delete 刪除、依目的排成四欄 |
@@ -60,7 +70,7 @@ scripts/make-icons.cjs 由 icon.svg 產生 PNG 圖示
 src/
   domain/             型別（唯一真實來源）、四種研究目的定義
   db/                 Dexie schema、CRUD、匯出入
-  ai/                 AIProvider 介面、輸出驗證、Mock provider、provider 註冊（Claude/GPT/Gemini/Ollama stub）
+  ai/                 AIProvider 介面、提示詞、輸出驗證、Gemini／Ollama／Mock provider（Claude/GPT 預留）
   sources/            LiteratureSource 介面、PubMed、Europe PMC（含全文解析）、Mock 文獻庫、限速 HTTP
   evidence/           池內檢索、正規化比對、證據安全閘門
   services/           檢索、問題分析、目的歸納流程
@@ -72,4 +82,4 @@ tests/                Vitest 單元測試
 ## 技術選擇
 
 全部為免費開源套件：Vite、React、TypeScript、React Flow（@xyflow/react, MIT）、Dexie（Apache-2.0）、
-vite-plugin-pwa（MIT）、Vitest。M0 不需要任何伺服器、帳號或付費服務。
+vite-plugin-pwa（MIT）、Vitest。不需要任何伺服器或付費服務；AI 使用 Gemini 免費層或本機 Ollama。

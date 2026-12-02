@@ -113,7 +113,7 @@ describe('示範專案與 Mock 流程', () => {
   it('未實作的 provider 會明確報錯', async () => {
     const claude = PROVIDERS.find((x) => x.id === 'claude')!;
     expect(claude.implemented).toBe(false);
-    await expect(claude.generateStructured({ task: 'classify_purpose', input: {}, validate: (v) => v })).rejects.toThrow(/M2/);
+    await expect(claude.generateStructured({ task: 'classify_purpose', input: {}, validate: (v) => v })).rejects.toThrow(/尚未實作/);
   });
 });
 

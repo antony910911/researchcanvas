@@ -1,7 +1,7 @@
 import type { ClaimKind, KeywordSet, Purpose, Section } from '../domain/types';
 
 export type ProviderId = 'mock' | 'claude' | 'openai' | 'gemini' | 'ollama';
-export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question';
+export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support';
 
 export interface HealthStatus {
   ok: boolean;
@@ -75,4 +75,17 @@ export interface AnswerOutput {
   measurements: { value: number | null; unit: string | null; baseline: string | null; conditions: string | null; evidenceRef: number | null }[];
   limitations: string[];
   gaps: string[];
+}
+
+/** 判斷原文段落是否支持某個主張（用於 ChatGPT 匯入核實） */
+export interface JudgeInput {
+  claim: string;
+  passages: Passage[];
+}
+export interface JudgeOutput {
+  verdict: 'supports' | 'partial' | 'contradicts' | 'unrelated';
+  chunkId: string | null;
+  /** 從段落逐字複製的引文 */
+  quote: string | null;
+  rationale: string;
 }

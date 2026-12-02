@@ -136,7 +136,9 @@ function Workspace() {
     <div className="app">
       {provider.isMock && (
         <div className="mock-banner">
-          AI 為 MOCK 模式：關鍵字、回答與目的分類由規則模擬，尚未連接真實模型。文獻來源中 PubMed／Europe PMC 為真實資料，「MOCK 文獻庫」為虛構資料。
+          AI 為 MOCK 模式：關鍵字、回答與目的分類由規則模擬。到
+          <button className="linklike" onClick={() => setSettingsOpen(true)}>設定</button>
+          填入免費的 Gemini 金鑰或連接本機 Ollama 即可改用真實模型。文獻來源中 PubMed／Europe PMC 為真實資料，「MOCK 文獻庫」為虛構資料。
         </div>
       )}
       <div className="topbar">
@@ -170,7 +172,9 @@ function Workspace() {
           if (f) doImport(f);
           e.target.value = '';
         }} />
-        <button className="btn ghost" onClick={() => setSettingsOpen(true)}>設定</button>
+        <button className="btn ghost" onClick={() => setSettingsOpen(true)} title="切換 AI 模型與文獻資料庫設定">
+          設定<span className={'badge' + (provider.isMock ? ' mock' : '')} style={{ marginLeft: 6 }}>{provider.isMock ? 'AI: MOCK' : `AI: ${provider.id === 'gemini' ? 'Gemini' : 'Ollama'}`}</span>
+        </button>
         <button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>
       </div>
 

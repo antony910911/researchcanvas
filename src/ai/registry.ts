@@ -1,4 +1,6 @@
+import { geminiProvider } from './gemini';
 import { mockProvider } from './mockProvider';
+import { ollamaProvider } from './ollama';
 import type { AIProvider, ProviderId } from './types';
 
 /**
@@ -6,14 +8,14 @@ import type { AIProvider, ProviderId } from './types';
  * 雲端模型會透過金鑰代理呼叫，瀏覽器不持有 API key；Ollama 走本機。
  */
 function pending(id: ProviderId, label: string): AIProvider {
-  const err = () => new Error(`${label} adapter 尚未實作（規劃於 M2）。目前請使用 Mock。`);
+  const err = () => new Error(`${label} adapter 尚未實作（付費模型，日後依需要加入）。目前請使用 Gemini（免費層）或 Ollama。`);
   return {
     id,
     label,
     isMock: false,
     implemented: false,
     async healthCheck() {
-      return { ok: false, message: '尚未實作（M2）' };
+      return { ok: false, message: '尚未實作' };
     },
     async generateStructured() {
       throw err();
@@ -25,11 +27,11 @@ function pending(id: ProviderId, label: string): AIProvider {
 }
 
 export const PROVIDERS: AIProvider[] = [
+  geminiProvider,
+  ollamaProvider,
   mockProvider,
-  pending('claude', 'Claude（Haiku / Sonnet）'),
-  pending('openai', 'OpenAI GPT'),
-  pending('gemini', 'Google Gemini'),
-  pending('ollama', 'Ollama（本機）'),
+  pending('claude', 'Claude（付費，日後）'),
+  pending('openai', 'OpenAI GPT（付費，日後）'),
 ];
 
 const KEY = 'rc.provider';

@@ -238,6 +238,7 @@ export type ClaimVerdict =
   | 'passage_full_text' // 在全文中找到相關段落
   | 'passage_abstract' // 只在摘要中找到相關段落
   | 'no_passage' // 引用文獻存在，但原文未見相關段落
+  | 'contradicted' // AI 判斷原文與主張相反（需人工確認）
   | 'refs_not_found' // 引用的文獻都找不到或可能虛構
   | 'no_citation'; // ChatGPT 沒有為這句話提供出處
 
@@ -252,6 +253,19 @@ export interface ImportedClaim {
   evidence: Evidence | null;
   /** 關鍵字重疊比例（0–1），只代表字面相關，不代表支持 */
   matchScore: number;
+  /** 真實模型對「段落是否支持主張」的判斷（Mock 模式不產生）；一律需人工確認 */
+  judgement?: ClaimJudgement;
+}
+
+export interface ClaimJudgement {
+  verdict: 'supports' | 'partial' | 'contradicts' | 'unrelated' | null;
+  rationale: string;
+  provider: string;
+  model: string;
+  /** 模型給的引文未逐字存在於原文，已改用該段落中字面最相關的句子 */
+  quoteReplaced?: boolean;
+  /** AI 判斷失敗時的錯誤訊息（此時結果僅為字面比對） */
+  error?: string;
 }
 
 export interface ImportCheck {

@@ -16,7 +16,7 @@ export function setHostInterval(host: string, ms: number) {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public body = '') {
     super(message);
   }
 }
@@ -37,10 +37,18 @@ export interface FetchOptions {
   timeoutMs?: number;
   retries?: number;
   fetchImpl?: typeof fetch;
+  /** 依錯誤回應決定重試前要等多久（毫秒）；回傳 null 用預設退避 */
+  retryDelay?: (e: HttpError, attempt: number) => number | null;
 }
 
-export async function getText(url: string, opts: FetchOptions = {}): Promise<string> {
-  const { timeoutMs = 20000, retries = 2, fetchImpl = fetch } = opts;
+export interface RequestInit2 {
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export async function request(url: string, init: RequestInit2 = {}, opts: FetchOptions = {}): Promise<string> {
+  const { timeoutMs = 20000, retries = 2, fetchImpl = fetch, retryDelay } = opts;
   const host = new URL(url).host;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -48,8 +56,11 @@ export async function getText(url: string, opts: FetchOptions = {}): Promise<str
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), timeoutMs);
         try {
-          const res = await fetchImpl(url, { signal: ctrl.signal });
-          if (!res.ok) throw new HttpError(res.status, `${host} 回應 ${res.status}`);
+          const res = await fetchImpl(url, { method: init.method ?? 'GET', headers: init.headers, body: init.body, signal: ctrl.signal });
+          if (!res.ok) {
+            const body = await res.text().catch(() => '');
+            throw new HttpError(res.status, `${host} 回應 ${res.status}`, body);
+          }
           return await res.text();
         } finally {
           clearTimeout(t);
@@ -60,13 +71,16 @@ export async function getText(url: string, opts: FetchOptions = {}): Promise<str
       const retriable = !isHttp || e.status === 429 || e.status >= 500;
       if (!retriable || attempt >= retries) {
         if ((e as Error).name === 'AbortError') throw new Error(`${host} 逾時`);
-        if (!isHttp) throw new Error(`無法連線到 ${host}（請確認網路）`);
+        if (!isHttp) throw new Error(`無法連線到 ${host}（請確認網路${host.includes('localhost') || host.includes('127.0.0.1') ? '，以及本機服務是否已啟動' : ''}）`);
         throw e;
       }
-      await sleep(800 * 2 ** attempt);
+      const custom = isHttp && retryDelay ? retryDelay(e, attempt) : null;
+      await sleep(custom ?? 800 * 2 ** attempt);
     }
   }
 }
+
+export const getText = (url: string, opts?: FetchOptions) => request(url, {}, opts);
 
 export async function getJson<T>(url: string, opts?: FetchOptions): Promise<T> {
   return JSON.parse(await getText(url, opts)) as T;

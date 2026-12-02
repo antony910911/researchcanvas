@@ -64,8 +64,9 @@ export async function importProject(raw: unknown): Promise<Project> {
 const KIND_LABEL = { fact: '事實', author_interpretation: '作者解釋', ai_inference: 'AI 推論' } as const;
 const VERDICT_LABEL = {
   pending: '尚未核實', passage_full_text: '全文中找到相關段落', passage_abstract: '僅摘要核實',
-  no_passage: '原文未見相關段落', refs_not_found: '引用文獻找不到', no_citation: 'ChatGPT 未提供出處',
+  no_passage: '原文未見相關段落', contradicted: '原文與主張相反（AI 判斷）', refs_not_found: '引用文獻找不到', no_citation: 'ChatGPT 未提供出處',
 } as const;
+const JUDGE_LABEL = { supports: '支持', partial: '部分支持', contradicts: '相反', unrelated: '無關' } as const;
 const REF_LABEL = {
   pending: '尚未核實', verified: '已找到・書目一致', mismatch: '已找到・書目不一致',
   not_found: '找不到・可能虛構', unverifiable: '資訊不足', error: '查詢失敗',
@@ -117,6 +118,8 @@ export function toMarkdown(b: ExportBundle): string {
       L.push('### ChatGPT 回答核實（規則拆分）', '');
       for (const c of ic.claims) {
         L.push(`- **${VERDICT_LABEL[c.verdict]}**｜${c.text} ${c.refIds.map((id) => `[R${refNo.get(id)}]`).join('')}`);
+        if (c.judgement?.error) L.push(`  - AI 判斷失敗：${c.judgement.error}`);
+        else if (c.judgement) L.push(`  - AI 判斷（${c.judgement.model}，需人工確認）：${JUDGE_LABEL[c.judgement.verdict!]}｜${c.judgement.rationale}`);
         if (c.evidence) L.push(`  > ${c.evidence.quote}（${c.evidence.textScope === 'full_text' ? '全文' : '僅摘要'}）`);
       }
       L.push('', '#### 引用文獻', '');

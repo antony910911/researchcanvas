@@ -1,3 +1,4 @@
+import { epoSource } from './epo';
 import { europePmcSource } from './europepmc';
 import { mockSource } from './mockSource';
 import { openAlexSource } from './openalex';
@@ -92,5 +93,5 @@ export const combinedSource: LiteratureSource = {
   },
 };
 
-export const SOURCES: LiteratureSource[] = [combinedSource, openAlexSource, pubmedSource, europePmcSource, mockSource];
-export { europePmcSource, mockSource, openAlexSource, pubmedSource, NAMES as SOURCE_NAMES };
+export const SOURCES: LiteratureSource[] = [combinedSource, openAlexSource, pubmedSource, europePmcSource, epoSource, mockSource];
+export { epoSource, europePmcSource, mockSource, openAlexSource, pubmedSource, NAMES as SOURCE_NAMES };

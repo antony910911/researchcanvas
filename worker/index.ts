@@ -1,5 +1,6 @@
 // Cloudflare Worker：/api/* 為同步 API，其餘交給靜態檔（App 本體）
 import type { D1Database, Fetcher } from './d1';
+import { PatentError, proxyEpo } from './patents';
 import { authenticate, claim, pull, push, status, SyncError, syncSetupState } from './sync';
 
 export interface Env {
@@ -37,6 +38,16 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       const st = await syncSetupState(env.DB, env.SYNC_TOKENS);
       return json({ ok: true, syncConfigured: st.configured, claimable: st.claimable }, 200, cors);
     }
+    if (url.pathname === '/api/patents/epo' && request.method === 'POST') {
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        throw new PatentError(400, '不是 JSON');
+      }
+      const r = await proxyEpo(body);
+      return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors } });
+    }
     if (url.pathname === '/api/sync/claim' && request.method === 'POST') return json(await claim(env.DB, request.headers.get('authorization'), env.SYNC_TOKENS), 200, cors);
     const user = await authenticate(request.headers.get('authorization'), env.SYNC_TOKENS, env.DB);
     if (url.pathname === '/api/sync/status' && request.method === 'GET') return json(await status(env.DB, user), 200, cors);
@@ -56,7 +67,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     }
     return json({ error: '找不到此 API' }, 404, cors);
   } catch (e) {
-    if (e instanceof SyncError) return json({ error: e.message }, e.status, cors);
+    if (e instanceof SyncError || e instanceof PatentError) return json({ error: e.message }, e.status, cors);
     console.error(e);
     return json({ error: '伺服器錯誤' }, 500, cors);
   }

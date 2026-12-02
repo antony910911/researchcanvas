@@ -1,3 +1,4 @@
+import { espacenetUrl, patentNumber } from '../sources/epo';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db } from '../db/db';
@@ -16,7 +17,7 @@ export const FULLTEXT_LABEL: Record<FullTextStatus, { text: string; cls: string 
   parse_failed: { text: '解析失敗', cls: 'bad' },
 };
 
-const SOURCE_LABEL: Record<string, string> = { pubmed: 'PubMed', europepmc: 'Europe PMC', openalex: 'OpenAlex', crossref: 'Crossref', mock: 'MOCK 庫', pdf: 'PDF' };
+const SOURCE_LABEL: Record<string, string> = { pubmed: 'PubMed', europepmc: 'Europe PMC', openalex: 'OpenAlex', crossref: 'Crossref', mock: 'MOCK 庫', pdf: 'PDF', epo: 'EPO 專利' };
 
 export function PaperRow({ paper, action, viewer = true, children }: { paper: Paper; action?: React.ReactNode; viewer?: boolean; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -26,10 +27,15 @@ export function PaperRow({ paper, action, viewer = true, children }: { paper: Pa
     <div className="paper">
       <div className="paper-title" onClick={() => setOpen((v) => !v)}>{paper.title}</div>
       <div className="paper-meta row" style={{ gap: 4, marginTop: 2 }}>
-        <span>{paper.authors.slice(0, 2).join(', ')}{paper.authors.length > 2 ? ' et al.' : ''} · {paper.year ?? '—'}</span>
+        {paper.patent ? (
+          <span>{paper.patent.applicants.slice(0, 2).join('、') || '（申請人不詳）'}{paper.patent.applicants.length > 2 ? ' 等' : ''} · {paper.patent.pubDate ?? paper.year ?? '—'}</span>
+        ) : (
+          <span>{paper.authors.slice(0, 2).join(', ')}{paper.authors.length > 2 ? ' et al.' : ''} · {paper.year ?? '—'}</span>
+        )}
+        {paper.patent && <a className="badge patent" href={espacenetUrl(paper.patent)} target="_blank" rel="noreferrer" title="在 Espacenet 開啟這件專利">專利 {patentNumber(paper.patent)}</a>}
         <span className={'badge ' + ft.cls}>{ft.text}</span>
         {paper.isMock && <MockBadge title="虛構文獻，僅供測試介面" />}
-        {!paper.isMock && <span className="badge">{SOURCE_LABEL[paper.source] ?? paper.source}</span>}
+        {!paper.isMock && !paper.patent && <span className="badge">{SOURCE_LABEL[paper.source] ?? paper.source}</span>}
         {paper.externalIds.pmid && <span className="badge">PMID {paper.externalIds.pmid}</span>}
         {paper.grabitFileId ? <span className="badge" title="PDF 來自 Grabit">Grabit</span> : paper.grabitSavedAt ? <span className="badge" title={`已存到 Grabit：${new Date(paper.grabitSavedAt).toLocaleString()}`}>已存 Grabit</span> : null}
         {viewer && <button className="btn ghost small" onClick={() => openPaper({ paperId: paper.id })}>原文</button>}
@@ -39,6 +45,7 @@ export function PaperRow({ paper, action, viewer = true, children }: { paper: Pa
       {open && (
         <div className="paper-abstract">
           <div className="small muted" style={{ marginBottom: 4 }}>{paper.journal}</div>
+          {paper.patent && paper.patent.inventors.length > 0 && <div className="small muted" style={{ marginBottom: 4 }}>發明人：{paper.patent.inventors.slice(0, 6).join('、')}{paper.patent.inventors.length > 6 ? ' 等' : ''}</div>}
           {paper.abstract || <span className="muted">（無摘要）</span>}
           {paper.fullTextNote && <div className="small muted" style={{ marginTop: 6 }}>{paper.fullTextNote}</div>}
         </div>

@@ -3,12 +3,13 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { db } from '../db/db';
 import type { Chunk, Section } from '../domain/types';
 import { fetchFullTextForPaper } from '../services/fulltextService';
+import { espacenetUrl, patentNumber } from '../sources/epo';
 import { FULLTEXT_LABEL } from './PoolPanel';
 import { Dialog, MockBadge, useToast } from './ui';
 
 export const SECTION_LABEL: Record<Section, string> = {
   abstract: '摘要', introduction: '前言', methods: '方法', results: '結果', discussion: '討論',
-  limitations: '限制／未來工作', supplementary: '補充資料', other: '其他',
+  limitations: '限制／未來工作', supplementary: '補充資料', claims: '請求項', other: '其他',
 };
 
 interface Target { paperId: string; chunkId?: string; highlight?: { start: number; end: number } }
@@ -71,11 +72,14 @@ function PaperViewer({ target, onClose }: { target: Target; onClose: () => void 
       <div className="stack">
         <div style={{ fontWeight: 600, fontSize: 15 }}>{paper.title}</div>
         <div className="small muted">
-          {paper.authors.slice(0, 6).join(', ')}{paper.authors.length > 6 ? ' et al.' : ''} · {paper.journal} · {paper.year ?? '—'}
+          {paper.patent
+            ? <>{paper.journal} · 公開日 {paper.patent.pubDate ?? '—'}{paper.patent.inventors.length > 0 && <> · 發明人：{paper.patent.inventors.slice(0, 6).join('、')}{paper.patent.inventors.length > 6 ? ' 等' : ''}</>}</>
+            : <>{paper.authors.slice(0, 6).join(', ')}{paper.authors.length > 6 ? ' et al.' : ''} · {paper.journal} · {paper.year ?? '—'}</>}
         </div>
         <div className="row" style={{ gap: 4 }}>
           <span className={'badge ' + ft.cls}>{ft.text}</span>
           {paper.isMock && <MockBadge title="虛構文獻" />}
+          {paper.patent && <a className="badge patent" href={espacenetUrl(paper.patent)} target="_blank" rel="noreferrer">在 Espacenet 開啟 {patentNumber(paper.patent)}</a>}
           {paper.externalIds.pmid && <span className="badge">PMID {paper.externalIds.pmid}</span>}
           {paper.externalIds.pmcid && <span className="badge">{paper.externalIds.pmcid}</span>}
           {paper.externalIds.doi && <span className="badge">DOI {paper.externalIds.doi}</span>}

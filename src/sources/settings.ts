@@ -8,10 +8,13 @@ export interface SourceSettings {
   ncbiEmail: string;
   /** OpenAlex 免費 API key：沒有 key 時，同一個網路（IP）每天只有很少的免費額度，大家共用 */
   openAlexApiKey: string;
+  /** EPO OPS（專利）的 Consumer Key / Secret：免費註冊 developers.epo.org 取得 */
+  epoKey: string;
+  epoSecret: string;
 }
 
 const KEY = 'rc.sources';
-const DEFAULTS: SourceSettings = { ncbiApiKey: '', ncbiEmail: '', openAlexApiKey: '' };
+const DEFAULTS: SourceSettings = { ncbiApiKey: '', ncbiEmail: '', openAlexApiKey: '', epoKey: '', epoSecret: '' };
 
 export function getSourceSettings(): SourceSettings {
   try {

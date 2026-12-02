@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db } from '../db/db';
 import { poolPaperIds, removeFromPool, setPoolLocked } from '../db/repo';
-import type { FullTextStatus, Paper, Project } from '../domain/types';
+import type { FullTextStatus, Paper, Project, Question } from '../domain/types';
 import { useOpenPaper } from './PaperViewer';
 import { MockBadge, useToast } from './ui';
 
@@ -15,7 +15,7 @@ export const FULLTEXT_LABEL: Record<FullTextStatus, { text: string; cls: string 
 
 const SOURCE_LABEL: Record<string, string> = { pubmed: 'PubMed', europepmc: 'Europe PMC', mock: 'MOCK 庫', pdf: 'PDF' };
 
-export function PaperRow({ paper, action, viewer = true }: { paper: Paper; action?: React.ReactNode; viewer?: boolean }) {
+export function PaperRow({ paper, action, viewer = true, children }: { paper: Paper; action?: React.ReactNode; viewer?: boolean; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const openPaper = useOpenPaper();
   const ft = FULLTEXT_LABEL[paper.fullTextStatus];
@@ -31,6 +31,7 @@ export function PaperRow({ paper, action, viewer = true }: { paper: Paper; actio
         {viewer && <button className="btn ghost small" onClick={() => openPaper({ paperId: paper.id })}>原文</button>}
         {action}
       </div>
+      {children}
       {open && (
         <div className="paper-abstract">
           <div className="small muted" style={{ marginBottom: 4 }}>{paper.journal}</div>
@@ -42,8 +43,25 @@ export function PaperRow({ paper, action, viewer = true }: { paper: Paper; actio
   );
 }
 
-export default function PoolPanel({ project, onOpenTopic, onDeleteProject, onFetchFullText, ftProgress }: {
-  project: Project; onOpenTopic: () => void; onDeleteProject: () => void; onFetchFullText: () => void; ftProgress: string | null;
+/** 文獻 → 用到它的便利貼（看每張便利貼最新答案裡，通過原文比對的證據） */
+function useUsedIn(projectId: string) {
+  return useLiveQuery(async () => {
+    const qs = await db.questions.where('projectId').equals(projectId).toArray();
+    const answers = await db.answers.bulkGet(qs.map((q) => q.latestAnswerId ?? ''));
+    const map = new Map<string, Question[]>();
+    qs.forEach((q, i) => {
+      const a = answers[i];
+      if (!a) return;
+      for (const pid of new Set(a.evidence.filter((e) => e.verification === 'verified_quote').map((e) => e.paperId))) {
+        map.set(pid, [...(map.get(pid) ?? []), q]);
+      }
+    });
+    return map;
+  }, [projectId]);
+}
+
+export default function PoolPanel({ project, onSelectNote, onOpenTopic, onDeleteProject, onFetchFullText, ftProgress }: {
+  project: Project; onSelectNote: (id: string) => void; onOpenTopic: () => void; onDeleteProject: () => void; onFetchFullText: () => void; ftProgress: string | null;
 }) {
   const toast = useToast();
   const v = project.currentPoolVersion;
@@ -51,6 +69,7 @@ export default function PoolPanel({ project, onOpenTopic, onDeleteProject, onFet
     const ids = await poolPaperIds(project.id, v);
     return (await db.papers.bulkGet(ids)).filter((p): p is Paper => !!p);
   }, [project.id, v]);
+  const usedIn = useUsedIn(project.id);
   const runs = useLiveQuery(() => db.searchRuns.where('projectId').equals(project.id).reverse().sortBy('ranAt'), [project.id]);
 
   const pending = papers?.filter((p) => !p.isMock && p.fullTextStatus !== 'full_text' && !p.fullTextCheckedAt).length ?? 0;
@@ -88,6 +107,12 @@ export default function PoolPanel({ project, onOpenTopic, onDeleteProject, onFet
 
       <div className="section">
         {papers?.length === 0 && <div className="muted small">文獻池是空的。按「搜尋與加入」以自然語言建立檢索。</div>}
+        {!!papers?.length && (
+          <div className="howto" style={{ marginBottom: 8 }}>
+            文獻不用手動分配給便利貼：按白板下方 <b>📚 對應文獻</b>，每張便利貼會自己在這個文獻池裡找相關段落並回答。
+            被引用的文獻下方會列出用到它的便利貼。
+          </div>
+        )}
         {papers?.map((p) => (
           <PaperRow
             key={p.id}
@@ -103,7 +128,17 @@ export default function PoolPanel({ project, onOpenTopic, onDeleteProject, onFet
                 </button>
               )
             }
-          />
+          >
+            {usedIn?.get(p.id)?.length ? (
+              <div className="used-in" title="這篇文獻被這些便利貼的答案引用（點一下跳到便利貼）">
+                {usedIn.get(p.id)!.map((q) => (
+                  <button key={q.id} className="note-chip" onClick={() => onSelectNote(q.id)}>
+                    <i style={{ background: q.color ?? '#2b5fae' }} /><span>{q.text || '（空白問題）'}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </PaperRow>
         ))}
       </div>
 

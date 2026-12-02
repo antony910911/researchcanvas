@@ -31,17 +31,16 @@ export interface Swatch {
   color: string;
 }
 
-/** 白板背景 */
+/** 白板背景（預設深色，像 Mothership） */
 export const BOARD_COLORS: Swatch[] = [
-  { id: 'cream', label: '奶油', color: '#fbf6ee' },
-  { id: 'sky', label: '天空', color: '#eaf4ff' },
-  { id: 'mint', label: '薄荷', color: '#e8f8ef' },
-  { id: 'sakura', label: '櫻花', color: '#fff0f4' },
-  { id: 'lavender', label: '薰衣草', color: '#f2eeff' },
-  { id: 'lemon', label: '檸檬', color: '#fffbe3' },
-  { id: 'paper', label: '白紙', color: '#ffffff' },
+  { id: 'ink', label: '深夜', color: '#16181c' },
+  { id: 'graphite', label: '石墨', color: '#24272d' },
+  { id: 'navy', label: '深藍', color: '#131c2e' },
+  { id: 'forest', label: '墨綠', color: '#132219' },
+  { id: 'plum', label: '深紫', color: '#1e1a2b' },
   { id: 'chalk', label: '黑板', color: '#2f3b38' },
-  { id: 'night', label: '夜空', color: '#272a3f' },
+  { id: 'mist', label: '淺灰', color: '#e7e9ed' },
+  { id: 'paper', label: '白紙', color: '#f7f7f4' },
 ];
 
 export const BOARD_PATTERNS = [
@@ -52,16 +51,18 @@ export const BOARD_PATTERNS = [
 ] as const;
 export type BoardPattern = (typeof BOARD_PATTERNS)[number]['id'];
 
-/** 便利貼顏色 */
+/** 便利貼顏色：飽和色塊，白字 */
 export const NOTE_COLORS: Swatch[] = [
-  { id: 'lemon', label: '檸檬黃', color: '#fff1a8' },
-  { id: 'peach', label: '蜜桃', color: '#ffd8c7' },
-  { id: 'sakura', label: '櫻花', color: '#ffd3e2' },
-  { id: 'lavender', label: '薰衣草', color: '#e4dcff' },
-  { id: 'sky', label: '天空', color: '#cfe5ff' },
-  { id: 'mint', label: '薄荷', color: '#c8f1dc' },
-  { id: 'lime', label: '萊姆', color: '#e5f4b4' },
-  { id: 'cream', label: '奶油白', color: '#fffdf6' },
+  { id: 'blue', label: '藍', color: '#2b5fae' },
+  { id: 'green', label: '綠', color: '#1f7a3d' },
+  { id: 'mustard', label: '芥末', color: '#8f7d1c' },
+  { id: 'red', label: '紅', color: '#a3322a' },
+  { id: 'orange', label: '橘', color: '#b0541c' },
+  { id: 'purple', label: '紫', color: '#5b4f99' },
+  { id: 'teal', label: '藍綠', color: '#22667a' },
+  { id: 'berry', label: '莓', color: '#8e2f5c' },
+  { id: 'slate', label: '石板', color: '#3a3e47' },
+  { id: 'paper', label: '白', color: '#eef0f3' },
 ];
 
 export interface Look {
@@ -74,24 +75,30 @@ export interface Look {
   noteColor: string;
   /** 便利貼微微傾斜，像真的貼在白板上 */
   tilt: boolean;
+  /** 設定格式版本 */
+  v?: number;
 }
 
 export const DEFAULT_LOOK: Look = {
   font: 'jhenghei',
   scale: 1,
-  boardColor: '#fbf6ee',
+  boardColor: '#16181c',
   boardPattern: 'dots',
   noteColor: 'rainbow',
-  tilt: true,
+  tilt: false,
 };
 
+// v2：改成深色飽和風格，舊的淺色白板設定不沿用（字型、字級保留）
 const KEY = 'rc.look';
+const OLD_KEYS = ['boardColor', 'noteColor', 'tilt'];
 let current: Look = load();
 const listeners = new Set<() => void>();
 
 function load(): Look {
   try {
-    return { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    if (saved.v !== 2) for (const k of OLD_KEYS) delete saved[k];
+    return { ...DEFAULT_LOOK, ...saved, v: 2 };
   } catch {
     return DEFAULT_LOOK;
   }
@@ -134,6 +141,7 @@ let rainbow = 0;
 export function nextNoteColor(): string {
   const c = current.noteColor;
   if (c !== 'rainbow') return c;
+  // 白色不放進輪流
   return NOTE_COLORS[rainbow++ % (NOTE_COLORS.length - 1)].color;
 }
 
@@ -156,7 +164,7 @@ export function applyLook() {
   root.setProperty('--fs', String(current.scale));
   root.setProperty('--board', current.boardColor);
   const dark = isDark(current.boardColor);
-  root.setProperty('--board-ink', dark ? 'rgba(255,255,255,.22)' : 'rgba(80,60,40,.16)');
-  root.setProperty('--board-hint', dark ? 'rgba(255,255,255,.75)' : 'var(--text-3)');
+  root.setProperty('--board-ink', dark ? 'rgba(255,255,255,.14)' : 'rgba(30,34,42,.16)');
+  root.setProperty('--board-hint', dark ? 'rgba(255,255,255,.72)' : '#4b515c');
   document.documentElement.dataset.board = dark ? 'dark' : 'light';
 }

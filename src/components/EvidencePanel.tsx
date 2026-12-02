@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getActiveProvider } from '../ai/registry';
 import { db } from '../db/db';
 import { deleteQuestion, updateQuestion } from '../db/repo';
+import { undoable } from '../db/history';
 import { PURPOSES } from '../domain/purposes';
 import type { Answer, Chunk, Claim, ClaimKind, Evidence, Paper, Purpose, Question, ReviewStatus } from '../domain/types';
 import { analyzeQuestion } from '../services/questionService';
@@ -197,14 +198,15 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
   if (!q) return null;
   const answer = answers?.find((a) => a.id === (viewId ?? q.latestAnswerId));
 
-  const saveText = () => text !== q.text && updateQuestion(q.id, { text });
-  const saveNotes = () => notes !== q.userNotes && updateQuestion(q.id, { userNotes: notes });
+  const edit = (label: string, patch: Partial<Question>, key?: string) => undoable(q.projectId, label, () => updateQuestion(q.id, patch), key);
+  const saveText = () => text !== q.text && edit('修改文字', { text });
+  const saveNotes = () => notes !== q.userNotes && edit('修改筆記', { userNotes: notes });
 
   const togglePurpose = (p: Purpose) => {
     const has = q.purposes.some((t) => t.purpose === p);
     // 手動調整後，這張卡的所有標籤都視為使用者確認，AI 不再覆寫
     const next = has ? q.purposes.filter((t) => t.purpose !== p) : [...q.purposes, { purpose: p, source: 'user' as const }];
-    updateQuestion(q.id, { purposes: next.map((t) => ({ purpose: t.purpose, source: 'user' as const })) });
+    edit('修改研究目的', { purposes: next.map((t) => ({ purpose: t.purpose, source: 'user' as const })) });
   };
 
   const analyze = async () => {
@@ -238,7 +240,7 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
           style={{ fontSize: 15, fontWeight: 500 }}
         />
         <div className="small muted" style={{ margin: '10px 0 6px' }}>便利貼顏色</div>
-        <NoteSwatches value={q.color} onChange={(c) => updateQuestion(q.id, { color: c })} />
+        <NoteSwatches value={q.color} onChange={(c) => edit('換顏色', { color: c }, 'color:' + q.id)} />
         <div className="small muted" style={{ margin: '12px 0 6px' }}>研究目的（可多選；虛線＝AI 建議，點選即確認為手動）</div>
         <div className="row" style={{ gap: 6 }}>
           {PURPOSES.map((p) => {
@@ -261,7 +263,7 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
             {busy ? '檢索中…' : q.latestAnswerId ? '重新檢索並回答' : '池內二次檢索並回答'}
           </button>
           <button className="btn ghost small danger" onClick={() => {
-            if (window.confirm('刪除這張便利貼及其所有答案？')) { deleteQuestion(q.id); onClose(); }
+            if (window.confirm('刪除這張便利貼及其所有答案？（可以在白板上按 ↶ 復原）')) { undoable(q.projectId, '刪除便利貼', () => deleteQuestion(q.id)); onClose(); }
           }}>刪除</button>
         </div>
         {q.keywords.length > 0 && (
@@ -293,7 +295,7 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="用自己的話寫下結論、疑問、要回原文確認的地方…" />
         <label className="field" style={{ marginTop: 8 }}>
           <span>人工審核狀態</span>
-          <select value={q.reviewStatus} onChange={(e) => updateQuestion(q.id, { reviewStatus: e.target.value as Question['reviewStatus'] })}>
+          <select value={q.reviewStatus} onChange={(e) => edit('修改審核狀態', { reviewStatus: e.target.value as Question['reviewStatus'] })}>
             {REVIEW.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
         </label>

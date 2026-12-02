@@ -3,8 +3,9 @@
 AI 證據導向研究工作台。以「研究問題」為基本單位：先建立可控的文獻池，再在白板上用便利貼提問、
 於池內二次檢索、追溯原文證據，最後收斂成可驗證的研究構想。
 
-> **目前版本：M0（最小可運行版本）**
-> AI 與文獻皆為 **MOCK 模擬**（介面會清楚標示）。尚未連接 PubMed / Europe PMC 或任何真實模型。
+> **目前版本：M1**
+> 文獻來自真實的 **PubMed** 與 **Europe PMC**（免費、不需帳號），可自動取得開放取用全文。
+> AI（關鍵字萃取、回答、目的分類）仍為 **MOCK 規則模擬**，介面會清楚標示；真實模型於 M2 串接。
 
 ## 快速開始
 
@@ -13,14 +14,15 @@ AI 證據導向研究工作台。以「研究問題」為基本單位：先建�
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 單元測試（證據閘門、Mock 流程、匯出入、文獻池版本）
+npm test           # 單元測試（證據閘門、Mock 流程、匯出入、文獻池版本、PubMed/Europe PMC 解析）
+LIVE=1 npx vitest run tests/live.test.ts   # 連線真實 API 的測試（需網路）
 npm run build      # 產生靜態 PWA 到 dist/
 npm run preview    # 預覽建置結果
 ```
 
 ![M0 畫面](docs/screenshot.png)
 
-第一次開啟時按「載入 MOCK 示範專案」即可體驗完整流程。
+第一次開啟時按「建立新專案」，輸入研究問題即可搜尋真實文獻；或按「載入 MOCK 示範專案」離線體驗。
 
 ### iPad / Mac / Windows
 
@@ -31,7 +33,9 @@ iPad 以 Safari 開啟後「分享 → 加入主畫面」，即可像 App 一樣
 
 | 功能 | 說明 |
 |---|---|
-| 主題與檢索 | 自然語言問題 → 萃取概念／同義詞／MeSH／布林檢索式（可編輯）→ 篩選年份與研究類型 → 搜尋 → 勾選加入文獻池 |
+| 主題與檢索 | 自然語言問題 → 萃取概念／同義詞／MeSH／布林檢索式（可編輯）→ 篩選年份、綜述、排除詞 → 搜尋 PubMed + Europe PMC（以 PMID/DOI 去重）→ 勾選加入文獻池 |
+| 開放全文 | 加入文獻池後自動從 Europe PMC 取得開放取用全文並依章節切段；沒有開放全文者標示「僅摘要」 |
+| 原文查看器 | 依章節閱讀段落，從證據一鍵跳到原文並高亮引文，附 PubMed／Europe PMC／DOI 連結 |
 | 文獻池 | 版本化；鎖定後再加入文獻會建立新版本，舊答案仍對應舊版本。顯示全文／僅摘要狀態 |
 | 研究白板 | 拖拉便利貼、雙指或滾輪縮放、平移、拉線建立關聯、雙擊空白處新增、Delete 刪除、依目的排成四欄 |
 | 問題便利貼 | 一張一個問題；在目前文獻池內二次檢索並回答，答案掛在該便利貼上，重新分析會保留舊版本 |
@@ -56,7 +60,7 @@ src/
   domain/             型別（唯一真實來源）、四種研究目的定義
   db/                 Dexie schema、CRUD、匯出入
   ai/                 AIProvider 介面、輸出驗證、Mock provider、provider 註冊（Claude/GPT/Gemini/Ollama stub）
-  sources/            LiteratureSource 介面、Mock 文獻庫（PubMed / Europe PMC 於 M1）
+  sources/            LiteratureSource 介面、PubMed、Europe PMC（含全文解析）、Mock 文獻庫、限速 HTTP
   evidence/           池內檢索、正規化比對、證據安全閘門
   services/           檢索、問題分析、目的歸納流程
   mock/               虛構文獻與示範專案（全部標記 MOCK）

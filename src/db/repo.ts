@@ -12,6 +12,7 @@ import type {
 import { LOCAL_OWNER, uid } from '../domain/types';
 import type { SourceResult } from '../sources/types';
 import { sha256Hex } from '../sources/text';
+import { normTitle } from '../sources/normTitle';
 import { db } from './db';
 
 const now = () => Date.now();
@@ -52,6 +53,11 @@ export async function upsertSourceResults(results: SourceResult[]): Promise<ID[]
     let existing: Paper | undefined;
     if (pmid) existing = await db.papers.where('externalIds.pmid').equals(pmid).first();
     if (!existing && doi) existing = await db.papers.where('externalIds.doi').equals(doi).first();
+    if (!existing && !r.paper.isMock) {
+      // 沒有共同識別碼時，以正規化標題 + 年份比對（避免同一篇在不同來源重複出現）
+      const t = normTitle(r.paper.title);
+      existing = await db.papers.filter((p) => !p.isMock && p.year === r.paper.year && normTitle(p.title) === t).first();
+    }
     if (existing) {
       ids.push(existing.id);
       continue;

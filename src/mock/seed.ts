@@ -3,7 +3,7 @@ import { mockProvider } from '../ai/mockProvider';
 import { addEdge, addToPool, createProject, createQuestion } from '../db/repo';
 import type { Project } from '../domain/types';
 import { runSearch, suggestQuery } from '../services/searchService';
-import { mockSource } from '../sources/mockSource';
+import { mockSource } from '../sources';
 
 export const DEMO_TOPIC = '如何用 AI 推估厭氧醱酵的揮發性脂肪酸（VFA）並監測穩定性？';
 

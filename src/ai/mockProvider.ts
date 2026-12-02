@@ -41,25 +41,27 @@ const MESH: Record<string, string> = {
 };
 
 function extractKeywords({ text }: ExtractKeywordsInput): ExtractKeywordsOutput {
-  const concepts: string[] = [];
-  const synonyms: string[] = [];
-  for (const [re, c, s] of ZH_EN) {
-    if (re.test(text)) {
-      concepts.push(...c);
-      synonyms.push(...s);
-    }
-  }
+  // 每個概念一組（概念 + 同義詞以 OR 連接），組與組之間以 AND 連接
+  const groups: string[][] = [];
+  const seen = new Set<string>();
+  const add = (terms: string[]) => {
+    const g = terms.filter((t) => !seen.has(t.toLowerCase()));
+    g.forEach((t) => seen.add(t.toLowerCase()));
+    if (g.length) groups.push(g);
+  };
+  for (const [re, c, s] of ZH_EN) if (re.test(text)) add([...c, ...s]);
   // 英文輸入：直接取詞
-  for (const t of tokenize(text)) {
-    if (/^[a-z][a-z0-9-]+$/.test(t) && t.length > 2 && !concepts.includes(t) && !synonyms.includes(t)) concepts.push(t);
-  }
-  const uniq = (a: string[]) => [...new Set(a)];
-  const c = uniq(concepts).slice(0, 8);
-  const s = uniq(synonyms).filter((x) => !c.includes(x)).slice(0, 8);
-  const mesh = c.map((x) => MESH[x]).filter(Boolean);
+  for (const t of tokenize(text)) if (/^[a-z][a-z0-9-]+$/.test(t) && t.length > 2) add([t]);
+  const concepts = groups.map((g) => g[0]).slice(0, 8);
+  const synonyms = groups.flatMap((g) => g.slice(1)).slice(0, 10);
+  const mesh = concepts.map((x) => MESH[x]).filter(Boolean);
   const q = (t: string) => (t.includes(' ') ? `"${t}"` : t);
-  const booleanQuery = c.map((x) => q(x)).join(' AND ') + (s.length ? ` AND (${s.map(q).join(' OR ')})` : '');
-  return { concepts: c, synonyms: s, mesh, booleanQuery };
+  // 只用前 3 組，避免條件過嚴導致真實資料庫查無結果（可在介面中編輯）
+  const booleanQuery = groups
+    .slice(0, 3)
+    .map((g) => (g.length > 1 ? `(${g.map(q).join(' OR ')})` : q(g[0])))
+    .join(' AND ');
+  return { concepts, synonyms, mesh, booleanQuery };
 }
 
 const RULES: [Purpose, RegExp][] = [

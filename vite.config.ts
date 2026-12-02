@@ -29,6 +29,7 @@ export default defineConfig({
   build: { chunkSizeWarningLimit: 800 },
   test: {
     environment: 'node',
+    exclude: process.env.LIVE ? [] : ['tests/live.test.ts'],
     include: ['tests/**/*.test.ts'],
   },
 });

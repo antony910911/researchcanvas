@@ -15,9 +15,16 @@ AI 證據導向研究工作台。以「研究問題」為基本單位：先建�
 3. 免費層有每分鐘／每日次數上限；Google 可能用免費層內容改進產品，**機密資料請改用 Ollama**。
    金鑰只存在該裝置的瀏覽器，直接送到 Google。
 
-Ollama：安裝後執行 `ollama pull qwen2.5:7b`，並設定 `OLLAMA_ORIGINS` 允許本網站（設定頁有指令）。
+Ollama：安裝後執行 `ollama pull qwen2.5:7b`，並設定 `OLLAMA_ORIGINS` 允許本網站。iPad 不能跑 Ollama，但可透過 Tailscale 連到家中的 Mac／PC，步驟見[架設說明](docs/SETUP.md#ipad-用-ollama)。
 
-## 快速開始
+## 線上使用
+
+部署後網址：**https://antony910911.github.io/researchcanvas/**（iPad 用 Safari 開啟 → 分享 → 加入主畫面）
+
+- [架設說明](docs/SETUP.md)：部署到 GitHub Pages、安裝到 iPad／Mac／Windows、設定 Gemini 金鑰、Ollama（含 iPad 透過 Tailscale 連到家中電腦）
+- [使用說明](docs/GUIDE.md)：從建立文獻池、白板提問、查證 ChatGPT 對話到匯出的完整流程
+
+## 本機開發
 
 需要 Node.js 20 以上。
 
@@ -36,8 +43,7 @@ npm run preview    # 預覽建置結果
 
 ### iPad / Mac / Windows
 
-`dist/` 是純靜態網站，可免費部署到 GitHub Pages 或 Cloudflare Pages。
-iPad 以 Safari 開啟後「分享 → 加入主畫面」，即可像 App 一樣全螢幕使用。
+`dist/` 是純靜態網站。合併到 `main` 時 GitHub Actions 會自動部署到 GitHub Pages（需先在 repo 設定開啟一次，見[架設說明](docs/SETUP.md)）。
 
 ## 可以做什麼
 
@@ -57,6 +63,8 @@ iPad 以 Safari 開啟後「分享 → 加入主畫面」，即可像 App 一樣
 
 ## 文件
 
+- [架設說明](docs/SETUP.md)
+- [使用說明](docs/GUIDE.md)
 - [系統架構](docs/ARCHITECTURE.md)
 - [資料庫 Schema](docs/SCHEMA.md)
 - [開發階段規劃](docs/ROADMAP.md)

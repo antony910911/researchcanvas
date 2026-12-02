@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { listGeminiModels } from '../ai/gemini';
+import { mixedContentProblem } from '../ai/ollama';
 import { getActiveProvider, PROVIDERS, setActiveProvider } from '../ai/registry';
 import { getAISettings, setAISettings, type AISettings } from '../ai/settings';
 import type { HealthStatus, ProviderId } from '../ai/types';
@@ -20,6 +21,8 @@ export function pickDefaultGemini(list: { id: string }[]): string {
   return [...pool].sort((a, b) => ver(b.id) - ver(a.id))[0].id;
 }
 
+const GUIDE_URL = 'https://github.com/antony910911/researchcanvas/blob/main/docs/SETUP.md';
+
 const ORIGIN = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
 
 export default function SettingsDialog({ onClose }: { onClose: () => void }) {
@@ -39,6 +42,7 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
     setAi(next);
     setAISettings(next);
   };
+  const mixed = mixedContentProblem(ai.ollama.baseUrl, typeof location !== 'undefined' ? location.protocol : 'http:');
   const gemini = (patch: Partial<AISettings['gemini']>) => saveAi({ ...ai, gemini: { ...ai.gemini, ...patch } });
   const ollama = (patch: Partial<AISettings['ollama']>) => saveAi({ ...ai, ollama: { ...ai.ollama, ...patch } });
 
@@ -147,7 +151,7 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
         {/* Ollama */}
         <div style={box} className="stack">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <Radio id="ollama">Ollama（本機執行）<span className="badge">Mac／Windows</span></Radio>
+            <Radio id="ollama">Ollama（自己的電腦執行）<span className="badge">Mac／Windows；iPad 可連到電腦</span></Radio>
             <span className="row" style={{ gap: 6 }}>
               <Health id="ollama" />
               <button className="btn small" onClick={() => test('ollama')}>連線測試</button>
@@ -162,7 +166,9 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
             </label>
           </div>
           <div className="howto">
-            完全免費、資料不離開電腦，但需要電腦夠力（建議 16 GB 記憶體以上），速度比雲端慢。iPad 無法執行。
+            完全免費、資料不離開你的電腦，但需要電腦夠力（建議 16 GB 記憶體以上），速度比雲端慢。
+            iPad 本身跑不動 Ollama，但可以連到家裡或辦公室開著的 Mac／PC：網址填那台電腦的 Tailscale https 網址
+            （<a href={GUIDE_URL + '#ipad-用-ollama'} target="_blank" rel="noreferrer">步驟見架設說明</a>）。
             <ol>
               <li>到 <a href="https://ollama.com/download" target="_blank" rel="noreferrer">ollama.com</a> 下載安裝</li>
               <li>終端機執行 <code>ollama pull {ai.ollama.model || 'qwen2.5:7b'}</code>（qwen2.5 中英文都不錯）</li>
@@ -170,8 +176,10 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
                 <br />Mac：<code>launchctl setenv OLLAMA_ORIGINS "{ORIGIN}"</code>
                 <br />Windows：<code>setx OLLAMA_ORIGINS "{ORIGIN}"</code>
               </li>
+              <li>要讓 iPad 或其他裝置連進來，再加設 <code>OLLAMA_HOST</code> 為 <code>0.0.0.0:11434</code>（方法同上），並依架設說明開 Tailscale Serve</li>
             </ol>
-            若本網站是 https 網址，部分瀏覽器（如 Safari）會擋下對 http://localhost 的呼叫；此時請在本機用 <code>npm run dev</code> 開啟。
+            本網站是 https 時，Safari 會擋下對 http 網址（含 http://localhost）的呼叫；Mac 上請改用 Chrome／Edge，或使用 Tailscale 的 https 網址。
+            {mixed && <div style={{ color: mixed.blocked ? 'var(--bad)' : 'var(--warn)', marginTop: 4 }}>⚠ {mixed.message}</div>}
           </div>
         </div>
 

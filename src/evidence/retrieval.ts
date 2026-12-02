@@ -30,9 +30,8 @@ export function termScore(textWords: Set<string>, lower: string, term: string): 
   return hit / ws.length >= 0.5 ? hit / ws.length : 0;
 }
 
-export function rankChunks(chunks: Chunk[], terms: string[], purposes: Purpose[], k = 8): Ranked[] {
-  const weight = (c: Chunk) =>
-    purposes.length ? Math.max(...purposes.map((p) => purposeDef(p).sectionWeights[c.section] ?? 1)) : 1;
+/** 關鍵字檢索：所有命中的段落，依分數由高到低（還沒限制篇數） */
+export function keywordRank(chunks: Chunk[], terms: string[], purposes: Purpose[]): Ranked[] {
   const uniq = [...new Set(terms.map((t) => t.trim()).filter(Boolean))];
   const prepared = chunks.map((chunk) => ({ chunk, words: new Set(words(chunk.text)), lower: chunk.text.toLowerCase() }));
   const scores = prepared.map((p) => uniq.map((t) => termScore(p.words, p.lower, t)));
@@ -42,17 +41,22 @@ export function rankChunks(chunks: Chunk[], terms: string[], purposes: Purpose[]
     const df = scores.filter((s) => s[j] > 0).length;
     return Math.log(1 + (n - df + 0.5) / (df + 0.5));
   });
-  const ranked = prepared
+  return prepared
     .map((p, i) => {
       const matched = scores[i].filter((s) => s > 0).length;
       const base = scores[i].reduce((sum, s, j) => sum + s * idf[j], 0);
       // 命中越多個不同的檢索詞越好（同時談到問題的幾個面向）
-      return { chunk: p.chunk, score: base * (1 + 0.25 * Math.max(0, matched - 1)) * weight(p.chunk) };
+      return { chunk: p.chunk, score: base * (1 + 0.25 * Math.max(0, matched - 1)) * sectionWeight(p.chunk, purposes) };
     })
     .filter((r) => r.score > 0)
     .sort((a, b) => b.score - a.score);
+}
 
-  // 先讓每篇文獻最多 PER_PAPER 段，還有空位再補
+export const sectionWeight = (c: Chunk, purposes: Purpose[]) =>
+  purposes.length ? Math.max(...purposes.map((p) => purposeDef(p).sectionWeights[c.section] ?? 1)) : 1;
+
+/** 先讓每篇文獻最多 PER_PAPER 段，還有空位再補；輸入要已經排好序 */
+export function diversify(ranked: Ranked[], k: number): Ranked[] {
   const out: Ranked[] = [];
   const per = new Map<string, number>();
   const rest: Ranked[] = [];
@@ -65,4 +69,30 @@ export function rankChunks(chunks: Chunk[], terms: string[], purposes: Purpose[]
   }
   for (const r of rest) if (out.length < k) out.push(r);
   return out.sort((a, b) => b.score - a.score);
+}
+
+export function rankChunks(chunks: Chunk[], terms: string[], purposes: Purpose[], k = 8): Ranked[] {
+  return diversify(keywordRank(chunks, terms, purposes), k);
+}
+
+/** RRF（Reciprocal Rank Fusion）的常數：名次差距的影響程度，文獻上常用 60 */
+export const RRF_K = 60;
+/** 語意檢索取前幾名參與合併 */
+export const SEMANTIC_TOP = 40;
+
+/**
+ * 混合檢索：關鍵字排名和語意排名用 RRF 合併（各自的名次換成 1/(60+名次) 相加），
+ * 兩邊都排得前面的段落最優先；只有一邊找到的也有機會入選（例如用字不同但意思相近）。
+ */
+export function fuseRankings(keyword: Ranked[], semantic: Ranked[], k: number): Ranked[] {
+  const fused = new Map<string, Ranked>();
+  const add = (list: Ranked[]) =>
+    list.forEach((r, i) => {
+      const prev = fused.get(r.chunk.id);
+      const s = 1 / (RRF_K + i + 1);
+      fused.set(r.chunk.id, { chunk: r.chunk, score: (prev?.score ?? 0) + s });
+    });
+  add(keyword);
+  add(semantic.slice(0, SEMANTIC_TOP));
+  return diversify([...fused.values()].sort((a, b) => b.score - a.score), k);
 }

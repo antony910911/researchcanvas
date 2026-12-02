@@ -233,6 +233,7 @@ export const mockProvider: AIProvider = {
         raw = review(req.input as ReviewInput);
         break;
       case 'judge_support':
+      case 'judge_claims':
         throw new Error('Mock 不做語意判斷：請在設定中改用 Gemini 或 Ollama');
     }
     const data = req.validate(raw);

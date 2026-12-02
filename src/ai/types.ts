@@ -2,7 +2,7 @@ import type { ReviewerId } from '../domain/reviewers';
 import type { ClaimKind, KeywordSet, Purpose, QuestionSuggestion, Section } from '../domain/types';
 
 export type ProviderId = 'mock' | 'claude' | 'openai' | 'gemini' | 'ollama';
-export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'propose_questions' | 'follow_up' | 'review_question';
+export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'judge_claims' | 'propose_questions' | 'follow_up' | 'review_question';
 
 export interface HealthStatus {
   ok: boolean;
@@ -83,6 +83,15 @@ export interface JudgeInput {
   claim: string;
   passages: Passage[];
 }
+/** 一次判斷一個答案裡所有結論：每個結論只看它自己引用的段落 */
+export interface JudgeClaimsInput {
+  claims: { index: number; text: string; passages: Passage[] }[];
+}
+export interface JudgeClaimsOutput {
+  judgements: { index: number; verdict: SupportVerdict; rationale: string }[];
+}
+export type SupportVerdict = 'supports' | 'partial' | 'contradicts' | 'unrelated';
+
 export interface JudgeOutput {
   verdict: 'supports' | 'partial' | 'contradicts' | 'unrelated';
   chunkId: string | null;

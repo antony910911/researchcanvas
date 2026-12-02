@@ -19,6 +19,7 @@ import {
   type NodeProps,
   type NodeChange,
 } from '@xyflow/react';
+import { staleReasons } from '../evidence/staleness';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { db } from '../db/db';
@@ -41,6 +42,7 @@ interface QData extends Record<string, unknown> {
   answer?: Answer;
   tilt: boolean;
   poolVersion: number;
+  poolChunkCount?: number;
 }
 interface TData extends Record<string, unknown> {
   project: Project;
@@ -87,14 +89,14 @@ export function NoteSwatches({ value, onChange, size }: { value?: string | null;
 }
 
 const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }: NodeProps<QNode>) {
-  const { q, answer, tilt, poolVersion } = data;
+  const { q, answer, tilt, poolVersion, poolChunkCount } = data;
   const { deleteElements } = useReactFlow();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(q.text);
   const verified = answer?.evidence.filter((e) => e.verification === 'verified_quote').length ?? 0;
   const pending = answer?.claims.some((c) => c.status !== 'ok');
   const paperCount = new Set(answer?.evidence.filter((e) => e.verification === 'verified_quote').map((e) => e.paperId)).size;
-  const stale = !!answer && answer.poolVersion < poolVersion;
+  const staleWhy = answer ? staleReasons(answer, q.text, poolVersion, poolChunkCount) : [];
   const color = q.color ?? DEFAULT_NOTE;
 
   const startEdit = () => {
@@ -179,7 +181,7 @@ const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }
             <>
               <span className="badge" title="答案引用的文獻篇數">📄 {paperCount} 篇</span>
               <span className="badge">{verified} 段證據</span>
-              {stale && <span className="badge warn" title={`這個答案用的是文獻池 v${answer.poolVersion}，現在是 v${poolVersion}`}>文獻池已更新</span>}
+              {staleWhy.length > 0 && <span className="badge warn" title={`${staleWhy.join('\n')}\n按「重新回答」更新`}>需要重新查核</span>}
               {pending ? <span className="badge warn">證據待確認</span> : <span className="badge ok">引文已比對</span>}
               {answer.isMock && <span className="badge mock">MOCK</span>}
             </>
@@ -306,6 +308,11 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
     () => db.poolEntries.where('[projectId+poolVersion]').equals([projectId, project.currentPoolVersion]).count(),
     [projectId, project.currentPoolVersion],
   );
+  // 文獻池裡的段落數：補上全文後變多，舊答案就標成需要重新查核
+  const poolChunkCount = useLiveQuery(async () => {
+    const ids = (await db.poolEntries.where('[projectId+poolVersion]').equals([projectId, project.currentPoolVersion]).toArray()).map((e) => e.paperId);
+    return ids.length ? db.chunks.where('paperId').anyOf(ids).count() : 0;
+  }, [projectId, project.currentPoolVersion]);
   const answers = useLiveQuery(async () => {
     const ids = (questions ?? []).map((q) => q.latestAnswerId).filter((x): x is string => !!x);
     const list = await db.answers.bulkGet(ids);
@@ -352,7 +359,7 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
             id: q.id,
             type: 'question' as const,
             position: busy ? p!.position : { x: q.x, y: q.y },
-            data: { q, answer: q.latestAnswerId ? answers?.get(q.latestAnswerId) : undefined, tilt: look.tilt, poolVersion: project.currentPoolVersion },
+            data: { q, answer: q.latestAnswerId ? answers?.get(q.latestAnswerId) : undefined, tilt: look.tilt, poolVersion: project.currentPoolVersion, poolChunkCount },
             selected: q.id === selected,
             width: busy ? p!.width : q.w ?? CARD_W,
             height: busy ? p!.height : q.h,
@@ -361,7 +368,7 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
         }),
       ];
     });
-  }, [questions, answers, selected, setNodes, look.tilt, project, poolCount, onOpenTopic]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [questions, answers, selected, setNodes, look.tilt, project, poolCount, poolChunkCount, onOpenTopic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [flowEdges, setFlowEdges, onEdgesChangeBase] = useEdgesState<FlowEdge>([]);
   useEffect(() => {

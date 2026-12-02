@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable, type Transaction } from 'dexie';
+import type { StoredEmbedding } from '../evidence/embeddings';
 import type {
   Answer,
   ChatImport,
@@ -66,6 +67,8 @@ export class ResearchDB extends Dexie {
   imports!: EntityTable<ChatImport, 'id'>;
   tombstones!: EntityTable<Tombstone, 'key'>;
   kv!: EntityTable<KV, 'k'>;
+  /** 段落的語意向量（只存在這台裝置，不同步） */
+  embeddings!: EntityTable<StoredEmbedding, 'key'>;
 
   constructor(name = 'research-canvas') {
     super(name);
@@ -101,6 +104,8 @@ export class ResearchDB extends Dexie {
       .upgrade(async (tx) => {
         for (const t of SYNC_TABLES) await tx.table(t).toCollection().modify((r: { _mt?: number }) => { r._mt = r._mt ?? nextMt(); });
       });
+    // v4：語意向量快取
+    this.version(4).stores({ embeddings: 'key' });
     this.trackChanges();
   }
 

@@ -187,6 +187,10 @@ export interface Claim {
   relation: 'supports' | 'refutes' | 'context';
   /** 由證據閘門決定，模型輸出不可直接設定 */
   status: 'ok' | 'insufficient_evidence' | 'needs_check';
+  /** AI 判斷引用的原文是否支持這個結論（L3）；引文存在與否另由 status 表示 */
+  support?: { verdict: 'supports' | 'partial' | 'contradicts' | 'unrelated'; rationale: string };
+  /** 結論裡出現、但引用的原文段落裡找不到的數字（數值核對，L4） */
+  unmatchedNumbers?: string[];
 }
 
 export interface Evidence {
@@ -223,6 +227,17 @@ export interface Answer {
   model: string;
   isMock: boolean;
   retrievalQuery: string[];
+  /** 找段落的方式：只用關鍵字，或關鍵字 + 語意向量 */
+  retrievalMode?: 'keyword' | 'hybrid';
+  retrievalNote?: string | null;
+  /** 支持度判斷（L3）：用哪個模型判斷；失敗時記錄原因 */
+  supportCheck?: { provider: string; model: string } | { error: string } | null;
+  /** 回答當時的問題文字：之後問題改過就標成需要重新查核 */
+  questionText?: string;
+  /** 回答當時文獻池裡的段落數：之後補上全文（段落變多）就標成需要重新查核 */
+  chunkCount?: number;
+  /** 回答時交給 AI 看的段落 id 與文字雜湊 */
+  passages?: { chunkId: ID; textHash: string }[];
   claims: Claim[];
   evidence: Evidence[];
   measurements: Measurement[];

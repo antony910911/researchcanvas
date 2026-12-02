@@ -23,6 +23,13 @@ const KIND: Record<ClaimKind, { label: string; desc: string }> = {
   author_interpretation: { label: '作者解釋', desc: '作者在討論／限制段落中的詮釋' },
   ai_inference: { label: 'AI 推論', desc: 'AI 綜合後的推論，原文沒有直接說' },
 };
+const SUPPORT: Record<NonNullable<Claim['support']>['verdict'], { label: string; cls: string; title: string }> = {
+  supports: { label: '原文支持', cls: 'ok', title: 'AI 判斷引用的原文支持這個結論（仍請人工確認）' },
+  partial: { label: '部分支持', cls: 'warn', title: '原文只支持一部分，或數值、條件、因果、統計顯著性有出入' },
+  contradicts: { label: '原文相反', cls: 'bad', title: '引用的原文與這個結論相反' },
+  unrelated: { label: '原文沒談到', cls: 'bad', title: '引用的原文沒有談到這個結論的內容' },
+};
+
 const STATUS: Record<Claim['status'], { label: string; cls: string }> = {
   ok: { label: '引文已比對', cls: 'ok' },
   needs_check: { label: '待查核', cls: 'warn' },
@@ -104,6 +111,9 @@ function AnswerView({ answer }: { answer: Answer }) {
         extra={<>{answer.isMock && <MockBadge title="Mock provider 產生，非真實模型" />}<span className="badge">池 v{answer.poolVersion}</span></>}>
         <div className="small muted" style={{ marginBottom: 6 }}>
           {answer.provider}/{answer.model} · {new Date(answer.createdAt).toLocaleString()}
+          {answer.retrievalMode && <> · 找段落：{answer.retrievalMode === 'hybrid' ? '關鍵字＋語意' : '關鍵字'}</>}
+          {answer.retrievalNote && <div>{answer.retrievalNote}</div>}
+          {answer.supportCheck && 'error' in answer.supportCheck && <div style={{ color: 'var(--warn)' }}>{answer.supportCheck.error}</div>}
         </div>
         {groups.map((g) => {
           const list = answer.claims.filter((c) => c.kind === g);
@@ -116,11 +126,20 @@ function AnswerView({ answer }: { answer: Answer }) {
                   <div className="claim-head">
                     <span className={'badge ' + STATUS[c.status].cls}>{STATUS[c.status].label}</span>
                     {c.relation === 'refutes' && <span className="badge bad">反駁</span>}
+                    {c.support && <span className={'badge ' + SUPPORT[c.support.verdict].cls} title={SUPPORT[c.support.verdict].title}>{SUPPORT[c.support.verdict].label}</span>}
                     {c.evidenceIds.map((id) => (
                       <span key={id} className="ref" onClick={() => goto(id)}>E{evIndex.get(id)}</span>
                     ))}
                   </div>
                   <div>{c.text}</div>
+                  {c.support && c.support.verdict !== 'supports' && c.support.rationale && (
+                    <div className="small muted" style={{ marginTop: 4 }}>支持度：{c.support.rationale}</div>
+                  )}
+                  {c.unmatchedNumbers?.length ? (
+                    <div className="small" style={{ color: 'var(--warn)', marginTop: 4 }} title="結論裡的數字要能在引用的原文段落裡找到">
+                      數字核對：原文段落裡找不到 {c.unmatchedNumbers.join('、')}，請對照原文確認
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

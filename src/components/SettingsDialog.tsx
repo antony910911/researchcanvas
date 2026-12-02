@@ -101,6 +101,10 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
           AI 負責拆關鍵字、歸納目的、在文獻池內回答，以及判斷原文是否支持 ChatGPT 的主張。
           不論用哪個模型，引文都必須逐字存在於原文（證據閘門），文獻資訊一律取自資料庫。
         </div>
+        <label className="row small" style={{ gap: 8, margin: '6px 0' }} title="引文存在不代表它支持結論：回答後再請 AI 逐一判斷每個結論是否被引用的原文支持（數值、條件、因果、統計顯著性）">
+          <input type="checkbox" checked={ai.checkSupport !== false} onChange={(e) => saveAi({ ...ai, checkSupport: e.target.checked })} />
+          回答後檢查「原文是否真的支持結論」（每次回答多 1 次 AI 呼叫）
+        </label>
 
         {/* Gemini */}
         <div style={box} className="stack">
@@ -135,6 +139,10 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
               <input type="number" min={1} max={60} value={ai.gemini.rpm} onChange={(e) => gemini({ rpm: Math.max(1, Number(e.target.value) || 1) })} />
             </label>
           </div>
+          <label className="row small" style={{ gap: 8, marginTop: 6 }} title="把段落轉成語意向量，找出用字不同但意思相近的證據。每段只算一次並存在這台裝置；額度和回答問題分開計算">
+            <input type="checkbox" checked={ai.gemini.semantic !== false} onChange={(e) => gemini({ semantic: e.target.checked })} />
+            回答問題時也用語意檢索（Gemini embedding，免費；找不到相同字詞也能找到意思相近的段落）
+          </label>
           <div className="howto">
             <strong>如何取得免費金鑰（約 1 分鐘）</strong>
             <ol>

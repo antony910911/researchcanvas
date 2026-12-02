@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { geminiProvider } from '../src/ai/gemini';
 import { ollamaProvider } from '../src/ai/ollama';
 import { buildPrompt } from '../src/ai/prompts';
-import { DEFAULT_AI, setAISettings } from '../src/ai/settings';
+import { DEFAULT_AI, getAISettings, setAISettings } from '../src/ai/settings';
 import type { AIProvider, JudgeOutput, StructuredRequest } from '../src/ai/types';
 import { parseModelJson, validateJudge, validateKeywords } from '../src/ai/validate';
 import { pickDefaultGemini } from '../src/components/SettingsDialog';
@@ -53,6 +53,7 @@ describe('模型輸出解析與驗證', () => {
   });
   it('依版本挑選預設 Gemini 模型（穩定版 Flash 優先）', () => {
     expect(pickDefaultGemini([{ id: 'gemini-2.5-flash' }, { id: 'gemini-3.0-flash' }, { id: 'gemini-3.5-flash-preview' }, { id: 'gemini-3.0-flash-lite' }])).toBe('gemini-3.0-flash');
+    expect(pickDefaultGemini([{ id: 'gemini-2.5-pro' }, { id: 'gemini-2.5-flash-lite' }])).toBe('gemini-2.5-flash-lite');
   });
 });
 
@@ -97,6 +98,41 @@ describe('Gemini adapter', () => {
   it('429 持續：回報免費額度已達上限，不改用 Mock', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":{"details":[{"retryDelay":"0s"}]}}', { status: 429 })));
     await expect(geminiProvider.generateStructured(KW_REQ)).rejects.toThrow(/免費額度已達上限/);
+  });
+  // 模型查得到（GET 200）但已不開放生成（404）：Google 對新使用者下架舊模型時就是這樣
+  const RETIRED = '{"error":{"code":404,"message":"This model models/gemini-2.5-flash is no longer available to new users."}}';
+  const LIST = JSON.stringify({ models: [
+    { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3-flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3-flash-preview', supportedGenerationMethods: ['generateContent'] },
+  ] });
+  const fakeGoogle = (dead: string[]) => vi.fn(async (url: string) => {
+    if (url.includes('/models?')) return new Response(LIST);
+    const m = url.match(/models\/([^:?]+)(:generateContent)?/)!;
+    if (!m[2]) return new Response(JSON.stringify({ displayName: m[1] }));
+    if (dead.includes(m[1])) return new Response(RETIRED, { status: 404 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(KW_JSON) }] } }] }));
+  });
+  it('選的模型已不開放生成：自動換成可用的模型並重試，存進設定', async () => {
+    const f = fakeGoogle(['gemini-2.5-flash']);
+    vi.stubGlobal('fetch', f);
+    const r = await geminiProvider.generateStructured(KW_REQ);
+    expect(r.model).toBe('gemini-3-flash');
+    expect(getAISettings().gemini.model).toBe('gemini-3-flash');
+    expect(r.data.concepts).toEqual(['anaerobic digestion']);
+  });
+  it('連線測試會實際試生成，不會只查到模型就說成功', async () => {
+    vi.stubGlobal('fetch', fakeGoogle(['gemini-2.5-flash', 'gemini-3-flash']));
+    const h = await geminiProvider.healthCheck();
+    expect(h.ok).toBe(true);
+    expect(h.message).toMatch(/已自動改用 gemini-2.5-flash-lite/);
+    expect(getAISettings().gemini.model).toBe('gemini-2.5-flash-lite');
+  });
+  it('所有模型都不能用時，顯示 Google 的原因', async () => {
+    vi.stubGlobal('fetch', fakeGoogle(['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash', 'gemini-3-flash-preview']));
+    await expect(geminiProvider.generateStructured(KW_REQ)).rejects.toThrow(/no longer available to new users/);
+    expect((await geminiProvider.healthCheck()).ok).toBe(false);
   });
   it('輸出格式錯誤時停止，不接受', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"concepts":"x"}' }] } }] }))));

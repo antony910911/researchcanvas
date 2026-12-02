@@ -332,7 +332,7 @@ Cloudflare 免費方案（個人研究用量遠低於上限）
 | 開啟後還是舊版 | 關掉 App（或分頁）再開一次；仍舊版就清除該網站資料（**先確認已同步或已匯出 JSON**） |
 | Gemini「金鑰無效」 | 重新從 AI Studio 複製，確認開頭是 `AIza`、前後沒有空白 |
 | Gemini「免費額度已達上限」 | 等一分鐘（每分鐘上限）或明天（每日上限）；可降低每分鐘呼叫次數，或改用 Flash-Lite |
-| Gemini「找不到此模型」 | 按連線測試，會自動改選目前可用的模型 |
+| Gemini「無法使用這個模型」（例如 no longer available to new users） | Google 有時會讓舊模型不再開放給新金鑰。程式會自動改用這把金鑰可用的模型並重試；也可以到設定按「連線測試」，它會實際試著生成一次，並改選能用的模型 |
 | Ollama「無法連線」 | Ollama 沒開、網址打錯、或（另一台電腦）沒設定 `OLLAMA_HOST`；在那台電腦上 `curl http://localhost:11434/api/tags` 應有回應 |
 | Ollama 403 | `OLLAMA_ORIGINS` 沒包含 App 網址，或設定後沒有完全重啟 Ollama |
 | Ollama「瀏覽器不允許呼叫 http 網址」 | https 網站不能連 http 的區網網址 → 改用 Tailscale 的 https 網址（見 iPad 用 Ollama） |

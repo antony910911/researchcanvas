@@ -37,15 +37,63 @@ function sameBytes(a: Uint8Array, b: Uint8Array) {
   return d === 0;
 }
 
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+const bearer = (h: string | null) => h?.match(/^Bearer\s+(.+)$/i)?.[1].trim() ?? null;
+/** 同步金鑰至少要這麼長（App 產生的是 43 字元） */
+const MIN_KEY = 32;
+
+/** 網站上登記過的同步金鑰（沒設 SYNC_TOKENS 時用） */
+async function claimedKeys(db: D1Database): Promise<{ name: string; hash: string }[]> {
+  try {
+    return (await db.prepare('SELECT name, hash FROM sync_keys').all<{ name: string; hash: string }>()).results;
+  } catch {
+    return []; // 資料表還沒建立（migration 還沒套用）
+  }
+}
+
+/** 同步設定狀態：configured＝已經可以同步；claimable＝還沒有任何金鑰，第一台裝置可以直接登記 */
+export async function syncSetupState(db: D1Database, tokens: string | undefined) {
+  if (tokens?.trim()) return { configured: true, claimable: false };
+  const n = (await claimedKeys(db)).length;
+  return { configured: n > 0, claimable: n === 0 };
+}
+
 /**
- * SYNC_TOKENS 格式：「名稱:金鑰」以逗號分隔，或只有一把金鑰（名稱為 default）。
- * 回傳使用者名稱；金鑰錯誤時丟出 401。
+ * 第一台裝置登記同步金鑰（只存 SHA-256 雜湊）。已經有金鑰時，只有同一把金鑰會成功（重按不會出錯）。
+ * 有設 SYNC_TOKENS 時不使用這個方式。
  */
-export async function authenticate(authHeader: string | null, tokens: string | undefined): Promise<string> {
-  if (!tokens?.trim()) throw new SyncError(503, '伺服器尚未設定同步金鑰（SYNC_TOKENS）');
-  const m = authHeader?.match(/^Bearer\s+(.+)$/i);
-  if (!m) throw new SyncError(401, '缺少同步金鑰');
-  const given = await sha256(m[1].trim());
+export async function claim(db: D1Database, authHeader: string | null, tokens: string | undefined) {
+  if (tokens?.trim()) throw new SyncError(409, '這個網站已經在 Cloudflare 設定了同步金鑰，請貼上那把金鑰');
+  const key = bearer(authHeader);
+  if (!key || key.length < MIN_KEY) throw new SyncError(400, '同步金鑰太短');
+  const hash = hex(await sha256(key));
+  await db
+    .prepare('INSERT INTO sync_keys (name, hash, created) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM sync_keys)')
+    .bind('default', hash, Date.now())
+    .run();
+  const keys = await claimedKeys(db);
+  if (!keys.some((k) => k.hash === hash)) throw new SyncError(409, '這個網站已經在別台裝置開過同步了：請到那台裝置的「設定 → 跨裝置同步」按「複製連結給其他裝置」');
+  return { user: 'default' };
+}
+
+/**
+ * 驗證同步金鑰，回傳使用者名稱；金鑰錯誤時丟出 401。
+ * 有 SYNC_TOKENS（格式「名稱:金鑰」以逗號分隔，或只有一把金鑰＝default）時以它為準；沒有時用網站上登記的金鑰。
+ */
+export async function authenticate(authHeader: string | null, tokens: string | undefined, db?: D1Database): Promise<string> {
+  const raw = bearer(authHeader);
+  if (!tokens?.trim()) {
+    const keys = db ? await claimedKeys(db) : [];
+    if (!keys.length) throw new SyncError(503, '這個網站還沒開啟同步：請到「設定 → 跨裝置同步」按「在這台裝置開啟同步」');
+    if (!raw) throw new SyncError(401, '缺少同步金鑰');
+    const given = hex(await sha256(raw));
+    let user: string | null = null;
+    for (const k of keys) if (k.hash.length === given.length && sameBytes(new TextEncoder().encode(k.hash), new TextEncoder().encode(given))) user = k.name;
+    if (!user) throw new SyncError(401, '同步金鑰錯誤');
+    return user;
+  }
+  if (!raw) throw new SyncError(401, '缺少同步金鑰');
+  const given = await sha256(raw);
   let user: string | null = null;
   for (const entry of tokens.split(',').map((s) => s.trim()).filter(Boolean)) {
     const i = entry.indexOf(':');

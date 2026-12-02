@@ -4,7 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, ResearchDB, useDatabase } from '../src/db/db';
 import { createProject, createQuestion, deleteQuestion, updateQuestion } from '../src/db/repo';
-import { syncNow } from '../src/sync/engine';
+import { claimSync, syncHealth, syncNow } from '../src/sync/engine';
+import { consumeSyncLink, syncLink } from '../src/sync/link';
+import { getSyncSettings } from '../src/sync/settings';
 import { generateSyncKey, setSyncSettings } from '../src/sync/settings';
 import { getAISettings, setAISettings } from '../src/ai/settings';
 import { getActiveProvider, setActiveProvider } from '../src/ai/registry';
@@ -16,7 +18,7 @@ import { authenticate } from '../worker/sync';
 // ---- 以 Node 內建 SQLite 模擬 D1 ----
 function fakeD1(): D1Database {
   const sql = new DatabaseSync(':memory:');
-  sql.exec(readFileSync(new URL('../worker/migrations/0001_init.sql', import.meta.url), 'utf8'));
+  for (const f of ['0001_init.sql', '0002_sync_keys.sql']) sql.exec(readFileSync(new URL('../worker/migrations/' + f, import.meta.url), 'utf8'));
   const prepare = (q: string): D1PreparedStatement => {
     let values: unknown[] = [];
     const st: D1PreparedStatement = {
@@ -99,6 +101,47 @@ describe('同步金鑰', () => {
     const k = generateSyncKey();
     expect(k.length).toBeGreaterThanOrEqual(43);
     expect(k).not.toContain(':');
+  });
+});
+
+describe('一鍵開啟同步（不用到 Cloudflare 設祕密變數）', () => {
+  it('第一台裝置登記金鑰；別人的金鑰登記不了；登記後可以同步', async () => {
+    env.SYNC_TOKENS = undefined;
+    expect(await syncHealth()).toMatchObject({ syncConfigured: false, claimable: true });
+    const mine = generateSyncKey();
+    await expect(claimSync({ url: '', token: 'short', enabled: true })).rejects.toMatchObject({ status: 400 });
+    expect(await claimSync({ url: '', token: mine, enabled: true })).toEqual({ user: 'default' });
+    expect(await claimSync({ url: '', token: mine, enabled: true })).toEqual({ user: 'default' }); // 重按沒關係
+    await expect(claimSync({ url: '', token: generateSyncKey(), enabled: true })).rejects.toMatchObject({ status: 409 });
+    expect(await syncHealth()).toMatchObject({ syncConfigured: true, claimable: false });
+    expect(await authenticate(`Bearer ${mine}`, undefined, env.DB)).toBe('default');
+    await expect(authenticate(`Bearer ${KEY}`, undefined, env.DB)).rejects.toMatchObject({ status: 401 });
+
+    useDatabase(await device('A'));
+    setSyncSettings({ url: '', token: mine, enabled: true });
+    await createProject('一鍵同步');
+    expect((await syncNow()).pushed).toBeGreaterThanOrEqual(1);
+  });
+  it('有設 SYNC_TOKENS 時不能登記', async () => {
+    await expect(claimSync({ url: '', token: generateSyncKey(), enabled: true })).rejects.toMatchObject({ status: 409 });
+    expect(await syncHealth()).toMatchObject({ syncConfigured: true, claimable: false });
+  });
+  it('打開「給其他裝置的連結」就自動開啟同步，並把金鑰從網址列清掉', () => {
+    const k = generateSyncKey();
+    const loc = { origin: 'https://rc.example', pathname: '/', search: '', hash: '' };
+    vi.stubGlobal('location', loc);
+    vi.stubGlobal('history', { replaceState: (_a: unknown, _b: string, url: string) => { loc.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; } });
+    const link = syncLink(k);
+    expect(link).toBe(`https://rc.example/#sync=${encodeURIComponent(k)}`);
+    setSyncSettings({ url: '', token: '', enabled: false });
+    loc.hash = link.slice(link.indexOf('#'));
+    expect(consumeSyncLink(() => true)).toBe(true);
+    expect(loc.hash).toBe('');
+    expect(getSyncSettings()).toMatchObject({ token: k, enabled: true, prefs: true });
+    // 已經用另一把金鑰、使用者按取消：不改
+    loc.hash = '#sync=' + generateSyncKey();
+    expect(consumeSyncLink(() => false)).toBe(false);
+    expect(getSyncSettings().token).toBe(k);
   });
 });
 

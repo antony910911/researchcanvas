@@ -54,6 +54,16 @@ async function api<T>(s: SyncSettings, path: string, init: RequestInit = {}): Pr
 const getKV = async <T>(k: string, d: T): Promise<T> => ((await db.kv.get(k))?.v as T) ?? d;
 const setKV = (k: string, v: unknown) => db.kv.put({ k, v });
 
+/** 同步伺服器狀態（不需金鑰）：configured＝已有金鑰；claimable＝還沒有，第一台裝置可以直接開啟 */
+export async function syncHealth(s = getSyncSettings()) {
+  return api<{ ok: boolean; syncConfigured: boolean; claimable?: boolean }>({ ...s, token: '' }, '/api/health');
+}
+
+/** 第一台裝置：把同步金鑰登記到網站（伺服器只存雜湊） */
+export async function claimSync(s = getSyncSettings()) {
+  return api<{ user: string }>(s, '/api/sync/claim', { method: 'POST', body: '{}' });
+}
+
 export async function serverStatus(s = getSyncSettings()) {
   return api<{ user: string; records: number; seq: number }>(s, '/api/sync/status');
 }

@@ -19,11 +19,12 @@ import { undoable } from './db/history';
 import { createDemoProject } from './mock/seed';
 import { classifyAll } from './services/questionService';
 import { startAutoSync, useSyncState, type SyncState } from './sync/auto';
+import { consumeSyncLink } from './sync/link';
 
 const hhmm = (t: number | null) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 function syncLabel(s: SyncState): { text: string; cls: string; title: string } | null {
   switch (s.kind) {
-    case 'off': return null;
+    case 'off': return { text: '☁ 只存在這台', cls: 'warn', title: '資料只存在這台裝置的瀏覽器。按這裡開啟跨裝置同步' };
     case 'syncing': return { text: '☁ 同步中…', cls: '', title: '正在與雲端同步' };
     case 'pending': return { text: '☁ 待同步', cls: '', title: '有本機修改，幾秒後自動上傳' };
     case 'idle': return { text: `☁ 已同步 ${hhmm(s.at)}`, cls: 'ok', title: '資料已與雲端同步' };
@@ -64,7 +65,10 @@ function Workspace() {
     return () => window.removeEventListener('rc:prefs-synced', on);
   }, []);
 
-  useEffect(() => startAutoSync(), []);
+  useEffect(() => {
+    if (consumeSyncLink()) toast('已開啟跨裝置同步，正在下載其他裝置的資料…');
+    startAutoSync();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     try { if (projectId) localStorage.setItem(PROJECT_KEY, projectId); } catch { /* ignore */ }

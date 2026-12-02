@@ -11,7 +11,10 @@ import { analyzeQuestion } from '../services/questionService';
 import { useOpenPaper } from './PaperViewer';
 import ImportCheckView from './ImportCheckView';
 import NoteSearch from './NoteSearch';
-import { EXPLORE, EXPLORE_ORDER } from './explore';
+import { EXPLORE, EXPLORE_ORDER, ORIGIN_LABEL } from './explore';
+import ReviewPanel from './ReviewPanel';
+import AutoResearchDialog from './AutoResearchDialog';
+import { REVIEWER_BY_ID } from '../domain/reviewers';
 import { addFollowUp, suggestFollowUps } from '../services/questionEngine';
 import { Fold, MockBadge, useToast } from './ui';
 
@@ -182,6 +185,7 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -261,7 +265,7 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
         )}
         {q.origin && (
           <div className="small muted" style={{ marginTop: 8 }}>
-            🧭 AI 提出的{q.origin.by === 'ai_follow_up' ? '追問' : '第一輪問題'}{q.origin.isMock ? '（MOCK）' : ''}：{q.origin.why || '—'}
+            🧭 AI 提出的{ORIGIN_LABEL[q.origin.by]}{q.origin.role ? `（${REVIEWER_BY_ID[q.origin.role].label}）` : ''}{q.origin.isMock ? '（MOCK）' : ''}：{q.origin.why || '—'}
           </div>
         )}
         <div className="explore-row" role="radiogroup" aria-label="探索狀態">
@@ -333,6 +337,14 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
       {answer && <AnswerView answer={answer} />}
 
       {answer && answer.id === q.latestAnswerId && <FollowUps q={q} />}
+
+      <ReviewPanel q={q} />
+
+      <div className="section row" style={{ justifyContent: 'space-between' }}>
+        <span className="small muted grow">想讓 AI 從這張往下自動追幾層？</span>
+        <button className="btn small" onClick={() => setAutoOpen(true)}>🤖 從這張開始自動研究</button>
+      </div>
+      {autoOpen && <AutoResearchDialog projectId={q.projectId} startIds={[q.id]} onClose={() => setAutoOpen(false)} />}
 
       <Fold id="ev.review" defaultOpen title={`我的理解與審核 · ${REVIEW.find((r) => r.id === q.reviewStatus)?.label ?? ''}`}>
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="用自己的話寫下結論、疑問、要回原文確認的地方…" />

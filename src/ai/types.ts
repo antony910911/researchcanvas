@@ -1,7 +1,8 @@
+import type { ReviewerId } from '../domain/reviewers';
 import type { ClaimKind, KeywordSet, Purpose, QuestionSuggestion, Section } from '../domain/types';
 
 export type ProviderId = 'mock' | 'claude' | 'openai' | 'gemini' | 'ollama';
-export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'propose_questions' | 'follow_up';
+export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'propose_questions' | 'follow_up' | 'review_question';
 
 export interface HealthStatus {
   ok: boolean;
@@ -113,4 +114,26 @@ export interface FollowUpInput {
 }
 export interface FollowUpOutput {
   questions: QuestionSuggestion[];
+}
+
+/** 問題引擎第二步：多個審查角色一起審一張便利貼（一次呼叫） */
+export interface ReviewInput {
+  topic: string;
+  aim: string;
+  question: string;
+  /** 目前答案的結論（還沒有答案時是空的） */
+  claims: { text: string; kind: ClaimKind; status: string }[];
+  gaps: string[];
+  roles: { id: string; label: string; lens: string }[];
+  existing: string[];
+}
+export interface ReviewItem {
+  role: ReviewerId;
+  /** 1–3 點審查意見 */
+  comments: string[];
+  /** 這個角色建議再問的一個問題（可能沒有） */
+  question: QuestionSuggestion | null;
+}
+export interface ReviewOutput {
+  reviews: ReviewItem[];
 }

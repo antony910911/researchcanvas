@@ -1,3 +1,5 @@
+import type { ReviewItem } from '../ai/types';
+import type { ReviewerId } from './reviewers';
 // 領域模型：唯一真實來源。對應 docs/SCHEMA.md。
 
 export type ID = string;
@@ -152,9 +154,11 @@ export interface Question extends Base {
   /** 探索狀態（未設定＝尚未探索） */
   explore?: ExploreStatus;
   /** 這張便利貼是 AI 提出的問題：第一輪或追問 */
-  origin?: { by: 'ai_first_round' | 'ai_follow_up'; why: string; isMock: boolean; parentId?: ID };
+  origin?: { by: 'ai_first_round' | 'ai_follow_up' | 'ai_review' | 'ai_auto'; why: string; isMock: boolean; parentId?: ID; role?: ReviewerId };
   /** 根據某個答案產生的追問建議（同一個答案只問一次 AI） */
   followUps?: { answerId: ID; items: QuestionSuggestion[]; isMock: boolean };
+  /** 審查小組的意見（問題、答案與角色都沒變就沿用，不再問 AI） */
+  reviews?: { key: string; items: ReviewItem[]; isMock: boolean; at: number };
 }
 
 export type ClaimKind = 'fact' | 'author_interpretation' | 'ai_inference';

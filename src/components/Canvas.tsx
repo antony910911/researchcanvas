@@ -33,7 +33,8 @@ import type { Answer, Project, Question } from '../domain/types';
 import { BOARD_COLORS, BOARD_PATTERNS, isDark, nextNoteColor, NOTE_COLORS, setLook, useLook } from '../look/look';
 import { importSummary } from './ImportCheckView';
 import QuestionEngineDialog from './QuestionEngineDialog';
-import { EXPLORE } from './explore';
+import AutoResearchDialog from './AutoResearchDialog';
+import { EXPLORE, ORIGIN_LABEL } from './explore';
 
 interface QData extends Record<string, unknown> {
   q: Question;
@@ -187,7 +188,7 @@ const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }
           )}
           {q.reviewStatus === 'verified' && <span className="badge solid">人工已審</span>}
           {q.explore && q.explore !== 'open' && <span className={'badge explore ' + EXPLORE[q.explore].cls} title="探索狀態">{EXPLORE[q.explore].icon} {EXPLORE[q.explore].label}</span>}
-          {q.origin && <span className="badge" title={`AI 提出的${q.origin.by === 'ai_follow_up' ? '追問' : '第一輪問題'}：${q.origin.why}`}>🧭{q.origin.isMock ? ' MOCK' : ''}</span>}
+          {q.origin && <span className="badge" title={`AI 提出的${ORIGIN_LABEL[q.origin.by]}：${q.origin.why}`}>🧭{q.origin.isMock ? ' MOCK' : ''}</span>}
         </div>
       </div>
     </>
@@ -293,6 +294,7 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
   const look = useLook();
   const [menu, setMenu] = useState(false);
   const [qeOpen, setQeOpen] = useState(false);
+  const [autoStart, setAutoStart] = useState<string[] | null>(null);
   const [batch, setBatch] = useState<string | null>(null);
   const batchSignal = useRef<{ cancelled: boolean } | null>(null);
   const hist = useHistory(projectId);
@@ -569,6 +571,8 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
           {batch ?? '📚 對應文獻'}
         </button>
         <button className="btn" onClick={() => setQeOpen(true)} title="依主題與研究目的，請 AI 提出第一輪問題（建立地圖、找方法、找數字、找缺口）">🧭 AI 提問</button>
+        <button className="btn" onClick={() => setAutoStart(selected && questions?.some((q) => q.id === selected) ? [selected] : (questions ?? []).filter((q) => q.text.trim() && (q.explore ?? 'open') === 'open').map((q) => q.id))}
+          title="從選取的便利貼（沒選就從所有「尚未探索」的）出發，自動找答案、追問、一層層往下，碰到你設的上限就停">🤖 自動研究</button>
         <button className="btn" onClick={arrangeByPurpose} title="依研究目的排成四欄">依目的排列</button>
         <button className="btn" onClick={() => fitView({ padding: 0.2, duration: 300 })} title="看到所有便利貼">全覽</button>
         <button className={'btn' + (menu ? ' on' : '')} onClick={() => setMenu((v) => !v)} title="白板顏色、底紋、便利貼顏色">🎨 白板</button>
@@ -578,6 +582,7 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
         <QuestionEngineDialog project={project} poolSize={poolCount ?? 0} onClose={() => setQeOpen(false)}
           onPlaced={() => setTimeout(() => fitView({ padding: 0.2, duration: 300 }), 120)} />
       )}
+      {autoStart && <AutoResearchDialog projectId={projectId} startIds={autoStart} onClose={() => setAutoStart(null)} />}
       {questions && questions.length === 0 && (
         <div className="canvas-hint">不知道從哪裡問起？按 <b>🧭 AI 提問</b> 讓 AI 依四種研究目的先提出第一輪問題；或雙擊白板任何地方自己新增一張</div>
       )}

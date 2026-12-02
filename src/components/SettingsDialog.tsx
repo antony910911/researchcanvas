@@ -90,7 +90,7 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
   const box = { border: '1px solid var(--border)', borderRadius: 8, padding: 10 } as const;
 
   return (
-    <Dialog title="設定" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>完成</button>}>
+    <Dialog title="設定" onClose={onClose} footer={<><span className="small muted" style={{ marginRight: 'auto' }} title="畫面跟說明不一樣時，請重新整理或把 App 關掉重開">版本 {__BUILD__}</span><button className="btn primary" onClick={onClose}>完成</button></>}>
       <div className="stack">
         <h3 style={{ fontSize: 13, margin: '0 0 6px' }}>外觀</h3>
         <LookSettings />

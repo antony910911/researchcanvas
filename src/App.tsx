@@ -159,7 +159,13 @@ function Workspace() {
       )}
       <div className="topbar">
         <button className="btn ghost" onClick={() => setLeftOpen((v) => !v)} aria-label="切換文獻池" title="文獻池">☰ 文獻池</button>
-        <span className="brand">Research Canvas</span>
+        <span className="brand">
+          <span className="brand-logo" aria-hidden="true">
+            <i style={{ background: 'var(--p-map)' }} /><i style={{ background: 'var(--p-method)' }} />
+            <i style={{ background: 'var(--p-number)' }} /><i style={{ background: 'var(--p-gap)' }} />
+          </span>
+          <span className="brand-text">Research Canvas</span>
+        </span>
         <select
           value={projectId ?? ''}
           onChange={(e) => setProjectId(e.target.value || null)}
@@ -171,7 +177,7 @@ function Workspace() {
             <option key={p.id} value={p.id}>{p.name}</option>
           ))}
         </select>
-        <button className="btn" onClick={newProject}>＋ 專案</button>
+        <button className="btn" onClick={newProject} title="新增專案">＋ 專案</button>
         <button className="btn" onClick={() => setTopicOpen(true)} disabled={!project}>主題與檢索</button>
         <button className="btn" onClick={() => setImportOpen(true)} disabled={!project} title="把 ChatGPT 對話拆成便利貼，並核實其中引用的文獻">
           匯入 ChatGPT
@@ -180,9 +186,14 @@ function Workspace() {
           歸納目的
         </button>
         <span className="spacer" />
-        <button className="btn ghost" onClick={() => doExport('md')} disabled={!project}>匯出 MD</button>
-        <button className="btn ghost" onClick={() => doExport('json')} disabled={!project}>匯出 JSON</button>
-        <button className="btn ghost" onClick={() => fileRef.current?.click()}>匯入</button>
+        <details className="menu" onClick={(e) => (e.target as HTMLElement).closest('button') && (e.currentTarget.open = false)}>
+          <summary className="btn ghost">📁 檔案</summary>
+          <div className="menu-pop">
+            <button className="btn ghost" onClick={() => doExport('md')} disabled={!project}>匯出 Markdown 報告</button>
+            <button className="btn ghost" onClick={() => doExport('json')} disabled={!project}>匯出 JSON 備份</button>
+            <button className="btn ghost" onClick={() => fileRef.current?.click()}>從 JSON 匯入專案…</button>
+          </div>
+        </details>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) doImport(f);
@@ -193,8 +204,8 @@ function Workspace() {
             {sync.text}
           </button>
         )}
-        <button className="btn ghost" onClick={() => setSettingsOpen(true)} title="AI 模型、跨裝置同步與文獻資料庫設定">
-          設定<span className={'badge' + (provider.isMock ? ' mock' : '')} style={{ marginLeft: 6 }}>{provider.isMock ? 'AI: MOCK' : `AI: ${provider.id === 'gemini' ? 'Gemini' : 'Ollama'}`}</span>
+        <button className="btn ghost" onClick={() => setSettingsOpen(true)} title="外觀、AI 模型、跨裝置同步與文獻資料庫設定">
+          ⚙️ 設定<span className={'badge' + (provider.isMock ? ' mock' : '')} style={{ marginLeft: 6 }}>{provider.isMock ? 'AI: MOCK' : `AI: ${provider.id === 'gemini' ? 'Gemini' : 'Ollama'}`}</span>
         </button>
         <button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>
       </div>
@@ -215,7 +226,8 @@ function Workspace() {
           ) : (
             <div className="empty-state">
               <div className="empty-card stack">
-                <h2 style={{ margin: 0, fontSize: 18 }}>開始一個研究專案</h2>
+                <div className="empty-notes" aria-hidden="true"><i /><i /><i /><i /></div>
+                <h2 style={{ margin: 0 }}>開始一個研究專案</h2>
                 <p className="muted" style={{ margin: 0 }}>
                   以研究問題為單位：先建立文獻池，再在白板上用便利貼提問，每個答案都連回原文證據。
                 </p>

@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { NoteSwatches } from './Canvas';
 import { useEffect, useRef, useState } from 'react';
 import { getActiveProvider } from '../ai/registry';
 import { db } from '../db/db';
@@ -236,12 +237,14 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
           placeholder="一張便利貼一個問題，例如：VFA/鹼度比的警戒門檻是多少？"
           style={{ fontSize: 15, fontWeight: 500 }}
         />
-        <div className="small muted" style={{ margin: '10px 0 6px' }}>研究目的（可多選；虛線＝AI 建議，點選即確認為手動）</div>
+        <div className="small muted" style={{ margin: '10px 0 6px' }}>便利貼顏色</div>
+        <NoteSwatches value={q.color} onChange={(c) => updateQuestion(q.id, { color: c })} />
+        <div className="small muted" style={{ margin: '12px 0 6px' }}>研究目的（可多選；虛線＝AI 建議，點選即確認為手動）</div>
         <div className="row" style={{ gap: 6 }}>
           {PURPOSES.map((p) => {
             const tag = q.purposes.find((t) => t.purpose === p.id);
             return (
-              <button key={p.id} className={'chip' + (tag ? ' on' : '')} title={`${p.hint}｜讀：${p.read}｜完成標準：${p.done}`} onClick={() => togglePurpose(p.id)}
+              <button key={p.id} className={`chip p-${p.id}` + (tag ? ' on' : '')} title={`${p.hint}｜讀：${p.read}｜完成標準：${p.done}`} onClick={() => togglePurpose(p.id)}
                 style={tag?.source === 'ai' ? { borderStyle: 'dashed', background: 'var(--sunken)', color: 'var(--text)' } : undefined}>
                 {p.label}{tag?.source === 'ai' && <span className="src">AI{tag.isMock ? '·MOCK' : ''}</span>}
               </button>

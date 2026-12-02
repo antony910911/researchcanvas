@@ -136,7 +136,7 @@ export async function poolChunks(projectId: ID, version: number): Promise<{ chun
 
 // ---------- 問題便利貼 ----------
 
-export async function createQuestion(projectId: ID, text: string, x: number, y: number): Promise<Question> {
+export async function createQuestion(projectId: ID, text: string, x: number, y: number, color?: string): Promise<Question> {
   const q: Question = {
     ...meta(),
     projectId,
@@ -148,6 +148,7 @@ export async function createQuestion(projectId: ID, text: string, x: number, y: 
     userNotes: '',
     reviewStatus: 'unreviewed',
     latestAnswerId: null,
+    ...(color ? { color } : {}),
   };
   await db.questions.add(q);
   return q;

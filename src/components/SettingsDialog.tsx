@@ -5,6 +5,7 @@ import { getActiveProvider, PROVIDERS, setActiveProvider } from '../ai/registry'
 import { getAISettings, setAISettings, type AISettings } from '../ai/settings';
 import type { HealthStatus, ProviderId } from '../ai/types';
 import { getSourceSettings, setSourceSettings } from '../sources/settings';
+import LookSettings from './LookSettings';
 import SyncSettings from './SyncSettings';
 import { Dialog } from './ui';
 
@@ -93,7 +94,10 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="設定" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>完成</button>}>
       <div className="stack">
-        <h3 style={{ fontSize: 13, margin: '0 0 4px' }}>AI 模型（皆免費）</h3>
+        <h3 style={{ fontSize: 13, margin: '0 0 6px' }}>外觀</h3>
+        <LookSettings />
+
+        <h3 style={{ fontSize: 13, margin: '18px 0 4px' }}>AI 模型（皆免費）</h3>
         <div className="small muted">
           AI 負責拆關鍵字、歸納目的、在文獻池內回答，以及判斷原文是否支持 ChatGPT 的主張。
           不論用哪個模型，引文都必須逐字存在於原文（證據閘門），文獻資訊一律取自資料庫。

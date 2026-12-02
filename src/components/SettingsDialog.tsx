@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { listGeminiModels } from '../ai/gemini';
+import { listGeminiModels, rankGeminiModels } from '../ai/gemini';
 import { mixedContentProblem } from '../ai/ollama';
 import { getActiveProvider, PROVIDERS, setActiveProvider } from '../ai/registry';
 import { getAISettings, setAISettings, type AISettings } from '../ai/settings';
@@ -17,10 +17,7 @@ const GEMINI_MODELS = [
 
 /** 偏好穩定版 Flash（非 lite / preview / exp），版本號最大者 */
 export function pickDefaultGemini(list: { id: string }[]): string {
-  const ver = (id: string) => Number(id.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
-  const stable = list.filter((m) => /flash/.test(m.id) && !/lite|preview|exp|latest|\d{3,}$/.test(m.id));
-  const pool = stable.length ? stable : list;
-  return [...pool].sort((a, b) => ver(b.id) - ver(a.id))[0].id;
+  return rankGeminiModels(list)[0].id;
 }
 
 const GUIDE_URL = 'https://github.com/antony910911/researchcanvas/blob/main/docs/SETUP.md';
@@ -72,6 +69,7 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
       }
     }
     const r = await p.healthCheck();
+    setAi(getAISettings()); // 連線測試可能自動改選了可用的模型
     setHealth((h) => ({ ...h, [id]: r }));
   };
 

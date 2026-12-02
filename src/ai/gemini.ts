@@ -2,7 +2,7 @@
 // 免費層有速率限制，且 Google 可能用免費層的內容改進產品 → 機密資料請改用 Ollama。
 import { HttpError, MIN_INTERVAL, request } from '../sources/http';
 import { buildPrompt } from './prompts';
-import { getAISettings } from './settings';
+import { getAISettings, setAISettings } from './settings';
 import type { AIProvider, HealthStatus, StructuredRequest, StructuredResult } from './types';
 import { parseModelJson } from './validate';
 
@@ -22,13 +22,27 @@ function retryDelay(e: HttpError, attempt: number): number | null {
   return Math.min(60000, m ? Number(m[1]) * 1000 + 500 : 15000 * (attempt + 1));
 }
 
+/** Google 回應裡的錯誤說明（例如「此模型已不開放給新使用者」） */
+function googleMessage(e: HttpError): string {
+  try {
+    const m = (JSON.parse(e.body) as { error?: { message?: string } }).error?.message ?? '';
+    return m.length > 160 ? m.slice(0, 160) + '…' : m;
+  } catch {
+    return '';
+  }
+}
+
 export function geminiErrorMessage(e: unknown): string {
   if (e instanceof HttpError) {
     if (e.status === 400 && /API key not valid|API_KEY_INVALID/i.test(e.body)) return 'Gemini 金鑰無效，請到設定重新貼上';
     if (e.status === 403) return 'Gemini 拒絕存取（金鑰權限或地區限制）';
-    if (e.status === 404) return 'Gemini 找不到此模型，請在設定中重新選擇模型';
+    if (e.status === 404) {
+      const g = googleMessage(e);
+      return `Gemini 無法使用這個模型${g ? `（Google：${g}）` : ''}，請到設定按「連線測試」，會自動改選可用的模型`;
+    }
     if (e.status === 429) return 'Gemini 免費額度已達上限（每分鐘或每日次數），請稍後再試，或在設定降低每分鐘呼叫次數';
-    return `Gemini 錯誤 ${e.status}`;
+    const g = googleMessage(e);
+    return `Gemini 錯誤 ${e.status}${g ? `：${g}` : ''}`;
   }
   return (e as Error).message;
 }
@@ -47,23 +61,26 @@ export const geminiProvider: AIProvider = {
   async healthCheck(): Promise<HealthStatus> {
     const { apiKey, model } = getAISettings().gemini;
     if (!apiKey) return { ok: false, message: '尚未填入 API 金鑰' };
+    // 實際送一個極小的生成請求：有些模型列得出來、查得到，但已不開放生成（新使用者會拿到 404）
     try {
-      const text = await request(`${BASE}/models/${encodeURIComponent(model)}`, { headers: { 'x-goog-api-key': apiKey } }, { retries: 0 });
-      const m = JSON.parse(text) as { displayName?: string };
-      return { ok: true, message: `連線成功：${m.displayName ?? model}` };
+      await probeGeminiModel(apiKey, model);
+      return { ok: true, message: `連線成功：${model}` };
     } catch (e) {
+      if (!(e instanceof HttpError) || e.status !== 404) return { ok: false, message: geminiErrorMessage(e) };
+      const alt = await switchToWorkingModel(apiKey, model);
+      if (alt) return { ok: true, message: `「${model}」已無法使用，已自動改用 ${alt}（連線成功）` };
       return { ok: false, message: geminiErrorMessage(e) };
     }
   },
   async generateStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
-    const { apiKey, model } = getAISettings().gemini;
+    const { apiKey } = getAISettings().gemini;
+    let { model } = getAISettings().gemini;
     if (!apiKey) throw new Error('尚未設定 Gemini API 金鑰（設定 → AI 模型）');
     applyGeminiRate();
     const p = buildPrompt(req.task, req.input);
-    let text: string;
-    try {
-      text = await request(
-        `${BASE}/models/${encodeURIComponent(model)}:generateContent`,
+    const call = (m: string) =>
+      request(
+        `${BASE}/models/${encodeURIComponent(m)}:generateContent`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
@@ -75,8 +92,19 @@ export const geminiProvider: AIProvider = {
         },
         { timeoutMs: 90000, retries: 2, retryDelay },
       );
+    let text: string;
+    try {
+      text = await call(model);
     } catch (e) {
-      throw new Error(geminiErrorMessage(e));
+      // 選的模型已下架或不開放：自動換成這個金鑰可用的模型，再試一次
+      const alt = e instanceof HttpError && e.status === 404 ? await switchToWorkingModel(apiKey, model) : null;
+      if (!alt) throw new Error(geminiErrorMessage(e));
+      model = alt;
+      try {
+        text = await call(model);
+      } catch (e2) {
+        throw new Error(geminiErrorMessage(e2));
+      }
     }
     const res = JSON.parse(text) as GenerateResponse;
     if (res.promptFeedback?.blockReason) throw new Error(`Gemini 拒絕回應（${res.promptFeedback.blockReason}）`);
@@ -106,3 +134,59 @@ export async function listGeminiModels(apiKey: string): Promise<{ id: string; la
     .filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /gemini/i.test(m.name) && !/embedding|image|tts|audio|live/i.test(m.name))
     .map((m) => ({ id: m.name.replace(/^models\//, ''), label: m.displayName ?? m.name }));
 }
+
+/** 偏好穩定版 Flash（非 lite / preview / exp），版本號大的優先；其次 Flash-Lite、其他 */
+export function rankGeminiModels<T extends { id: string }>(list: T[]): T[] {
+  const ver = (id: string) => Number(id.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+  const tier = (id: string) =>
+    /preview|exp|latest|\d{3,}$/.test(id) ? 3 : /flash/.test(id) && !/lite/.test(id) ? 0 : /flash-lite/.test(id) ? 1 : /pro/.test(id) ? 4 : 2;
+  return [...list].sort((a, b) => tier(a.id) - tier(b.id) || ver(b.id) - ver(a.id));
+}
+
+/** 送一個極小的生成請求，確認模型真的能用（回應內容不重要） */
+export async function probeGeminiModel(apiKey: string, model: string): Promise<void> {
+  await request(
+    `${BASE}/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ping' }] }], generationConfig: { maxOutputTokens: 8 } }),
+    },
+    { retries: 0, timeoutMs: 30000 },
+  );
+}
+
+/**
+ * 目前的模型不能用時，依序試這個金鑰可用的其他模型（最多 4 個），
+ * 找到能用的就存進設定並回傳它的 id；都不行回傳 null。
+ */
+export async function switchToWorkingModel(apiKey: string, broken: string): Promise<string | null> {
+  let list: { id: string }[];
+  try {
+    list = await listGeminiModels(apiKey);
+  } catch {
+    return null;
+  }
+  for (const m of rankGeminiModels(list.filter((x) => x.id !== broken)).slice(0, 4)) {
+    try {
+      await probeGeminiModel(apiKey, m.id);
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 404) continue;
+      // 金鑰、額度、網路問題換模型也沒用；429 代表模型存在，就用它
+      if (e instanceof HttpError && e.status === 429) {
+        saveModel(m.id);
+        return m.id;
+      }
+      return null;
+    }
+    saveModel(m.id);
+    return m.id;
+  }
+  return null;
+}
+
+function saveModel(model: string) {
+  const s = getAISettings();
+  setAISettings({ ...s, gemini: { ...s.gemini, model } });
+}
+

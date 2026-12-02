@@ -24,7 +24,26 @@ const nullable = <T>(v: unknown, check: (x: unknown) => x is T, f: string): T | 
   return v;
 };
 const isStr = (x: unknown): x is string => typeof x === 'string';
-const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+
+/** 數值表裡的文字欄位：模型有時給數字、陣列或物件，轉成文字；空的視為 null（數值表只是輔助，不因格式小錯丟掉整個答案） */
+const looseText = (v: unknown): string | null => {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'string') return v.trim() || null;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return v.map(looseText).filter(Boolean).join('；') || null;
+  if (typeof v === 'object') return Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${looseText(x) ?? ''}`).join('；') || null;
+  return null;
+};
+/** 數值：接受 "0.4"、"1,200" 這類字串；看不懂就是 null */
+const looseNum = (v: unknown): number | null => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') {
+    const n = Number(v.replace(/,/g, '').trim());
+    return v.trim() && Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+const looseStrArr = (v: unknown): string[] => (Array.isArray(v) ? v.map(looseText).filter((x): x is string => !!x) : typeof v === 'string' && v.trim() ? [v.trim()] : []);
 
 const PURPOSES: Purpose[] = ['map', 'method', 'number', 'gap'];
 const KINDS: ClaimKind[] = ['fact', 'author_interpretation', 'ai_inference'];
@@ -60,32 +79,31 @@ export function validateAnswer(v: unknown): AnswerOutput {
     if (!KINDS.includes(kind)) throw new SchemaError(`claims[${i}].kind 未知`);
     const relation = str(c.relation, `claims[${i}].relation`);
     if (!['supports', 'refutes', 'context'].includes(relation)) throw new SchemaError(`claims[${i}].relation 未知`);
-    if (!Array.isArray(c.evidenceRefs) || !c.evidenceRefs.every((n) => Number.isInteger(n)))
-      throw new SchemaError(`claims[${i}].evidenceRefs`);
+    const refs = (Array.isArray(c.evidenceRefs) ? c.evidenceRefs : c.evidenceRefs === undefined || c.evidenceRefs === null ? [] : [c.evidenceRefs]).map(looseNum);
+    if (!refs.every((n) => n !== null && Number.isInteger(n))) throw new SchemaError(`claims[${i}].evidenceRefs`);
     return {
       text: str(c.text, `claims[${i}].text`),
       kind,
       relation: relation as AnswerOutput['claims'][number]['relation'],
-      evidenceRefs: c.evidenceRefs as number[],
+      evidenceRefs: refs as number[],
     };
   });
-  if (!Array.isArray(v.measurements)) throw new SchemaError('measurements 必須是陣列');
-  const measurements = v.measurements.map((m, i) => {
-    if (!isObj(m)) throw new SchemaError(`measurements[${i}]`);
+  const measurements = (Array.isArray(v.measurements) ? v.measurements : []).filter(isObj).map((m) => {
+    const ref = looseNum(m.evidenceRef);
     return {
-      value: nullable(m.value, isNum, `measurements[${i}].value`),
-      unit: nullable(m.unit, isStr, 'unit'),
-      baseline: nullable(m.baseline, isStr, 'baseline'),
-      conditions: nullable(m.conditions, isStr, 'conditions'),
-      evidenceRef: nullable(m.evidenceRef, isNum, 'evidenceRef'),
+      value: looseNum(m.value),
+      unit: looseText(m.unit),
+      baseline: looseText(m.baseline),
+      conditions: looseText(m.conditions),
+      evidenceRef: ref !== null && Number.isInteger(ref) ? ref : null,
     };
   });
   return {
     claims,
     evidence,
     measurements,
-    limitations: strArr(v.limitations, 'limitations'),
-    gaps: strArr(v.gaps, 'gaps'),
+    limitations: looseStrArr(v.limitations),
+    gaps: looseStrArr(v.gaps),
   };
 }
 

@@ -126,3 +126,26 @@ describe('自動研究模式', () => {
     expect(r.steps.filter((s) => s.kind === 'error')).toHaveLength(2);
   });
 });
+
+describe('回答格式寬鬆處理（Gemini 偶爾給的格式）', () => {
+  it('baseline 是陣列或數字、value 是字串、evidenceRefs 是字串都不會整個失敗', async () => {
+    const { validateAnswer } = await import('../src/ai/validate');
+    const a = validateAnswer({
+      evidence: [{ chunkId: 'c1', quote: 'q' }],
+      claims: [{ text: 't', kind: 'fact', relation: 'supports', evidenceRefs: ['0'] }],
+      measurements: [
+        { value: '1,200', unit: 'mg/L', baseline: ['對照組', '未加藥'], conditions: { T: '37 °C' }, evidenceRef: '0' },
+        { value: 'n/a', unit: 3, baseline: 7, conditions: '', evidenceRef: null },
+        'garbage',
+      ],
+      limitations: '只有一種接種源',
+    });
+    expect(a.claims[0].evidenceRefs).toEqual([0]);
+    expect(a.measurements).toEqual([
+      { value: 1200, unit: 'mg/L', baseline: '對照組；未加藥', conditions: 'T: 37 °C', evidenceRef: 0 },
+      { value: null, unit: '3', baseline: '7', conditions: null, evidenceRef: null },
+    ]);
+    expect(a.limitations).toEqual(['只有一種接種源']);
+    expect(a.gaps).toEqual([]);
+  });
+});

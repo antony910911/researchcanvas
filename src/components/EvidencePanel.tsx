@@ -10,6 +10,7 @@ import type { Answer, Chunk, Claim, ClaimKind, Evidence, Paper, Purpose, Questio
 import { analyzeQuestion } from '../services/questionService';
 import { useOpenPaper } from './PaperViewer';
 import ImportCheckView from './ImportCheckView';
+import NoteSearch from './NoteSearch';
 import { MockBadge, useToast } from './ui';
 
 const KIND: Record<ClaimKind, { label: string; desc: string }> = {
@@ -182,10 +183,12 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
   const [text, setText] = useState('');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setViewId(null);
+    setSearchOpen(false);
   }, [questionId]);
   useEffect(() => {
     if (q) {
@@ -197,6 +200,10 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
 
   if (!q) return null;
   const answer = answers?.find((a) => a.id === (viewId ?? q.latestAnswerId));
+
+  // 證據太少：通過原文比對的段落少於 2 段，或大部分結論證據不足
+  const verifiedCount = answer?.evidence.filter((e) => e.verification === 'verified_quote').length ?? 0;
+  const weak = !!answer && (verifiedCount < 2 || answer.claims.filter((c) => c.status === 'insufficient_evidence').length * 2 > answer.claims.length);
 
   const edit = (label: string, patch: Partial<Question>, key?: string) => undoable(q.projectId, label, () => updateQuestion(q.id, patch), key);
   const saveText = () => text !== q.text && edit('修改文字', { text });
@@ -262,6 +269,10 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
           <button className="btn primary" onClick={analyze} disabled={busy}>
             {busy ? '檢索中…' : q.latestAnswerId ? '重新檢索並回答' : '池內二次檢索並回答'}
           </button>
+          <button className={'btn small' + (searchOpen ? ' on' : '')} onClick={() => setSearchOpen((v) => !v)} disabled={!text.trim()}
+            title="文獻池裡沒有能回答這個問題的文獻時，用這張便利貼的問題另外搜尋，把找到的文獻加進文獻池">
+            🔎 補檢索
+          </button>
           <button className="btn ghost small danger" onClick={() => {
             if (window.confirm('刪除這張便利貼及其所有答案？（可以在白板上按 ↶ 復原）')) { undoable(q.projectId, '刪除便利貼', () => deleteQuestion(q.id)); onClose(); }
           }}>刪除</button>
@@ -270,6 +281,20 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
           <div className="small muted" style={{ marginTop: 8 }}>檢索關鍵字：{q.keywords.join(', ')}</div>
         )}
       </div>
+
+      {weak && !searchOpen && (
+        <div className="section">
+          <div className="weak-hint">
+            <div><strong>文獻池裡的證據不太夠回答這個問題</strong>（{verifiedCount} 段原文證據）。可以用這張便利貼的問題另外搜尋，把找到的文獻補進文獻池。</div>
+            <button className="btn small primary" onClick={() => setSearchOpen(true)}>🔎 為這張便利貼補檢索</button>
+          </div>
+        </div>
+      )}
+      {searchOpen && (
+        <div className="section">
+          <NoteSearch q={q} onClose={() => setSearchOpen(false)} onAnswered={() => setViewId(null)} />
+        </div>
+      )}
 
       {q.importCheck && <ImportCheckView check={q.importCheck} />}
 

@@ -408,3 +408,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .proj-meta { color: var(--text-3); }
 .proj-actions { display: flex; gap: 2px; flex: none; }
 @media (max-width: 560px) { .proj-row { flex-wrap: wrap; } .proj-new .row { flex-wrap: wrap !important; } }
+
+/* 為單張便利貼補檢索 */
+.note-search { background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 12px; }
+.note-search-results { max-height: 360px; overflow: auto; margin-top: 6px; border-top: 1px solid var(--border); }
+.weak-hint { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; background: var(--warn-bg); border-radius: var(--radius-sm); padding: 10px 12px; font-size: calc(12.5px * var(--fs)); }
+.weak-hint strong { color: var(--warn); }
+.btn.on { background: #f2f4f7; color: #15161a; }

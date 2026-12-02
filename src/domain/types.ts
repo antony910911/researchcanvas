@@ -120,6 +120,8 @@ export interface Question extends Base {
   /** keywords 是根據哪段問題文字萃取的（文字沒變就沿用，省一次 AI 呼叫） */
   keywordsFor?: string;
   keywordsMock?: boolean;
+  /** 「為這張便利貼補檢索」用過的檢索式（問題文字沒變就沿用，省一次 AI 呼叫） */
+  noteSearch?: { for: string; booleanQuery: string; concepts: string[]; synonyms: string[] };
   userNotes: string;
   reviewStatus: ReviewStatus;
   latestAnswerId: ID | null;

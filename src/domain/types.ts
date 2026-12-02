@@ -28,7 +28,7 @@ export interface Project extends Base {
   aim?: string;
 }
 
-export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'openalex' | 'pubmed+europepmc' | 'crossref' | 'pdf';
+export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'openalex' | 'pubmed+europepmc' | 'crossref' | 'pdf' | 'epo';
 
 export interface KeywordSet {
   concepts: string[];
@@ -75,6 +75,21 @@ export interface Paper extends Base {
   grabitFileId?: number | null;
   /** 最近一次存到 Grabit 的時間 */
   grabitSavedAt?: number | null;
+  /** 專利（來自 EPO 專利資料庫）才有 */
+  patent?: PatentInfo | null;
+}
+
+export interface PatentInfo {
+  /** 公開號拆成國別、號碼、種類碼，例如 EP、1234567、A1 */
+  country: string;
+  number: string;
+  kind: string;
+  /** 專利家族 id：同一發明在不同國家的申請共用 */
+  familyId: string | null;
+  applicants: string[];
+  inventors: string[];
+  /** 公開日 YYYY-MM-DD */
+  pubDate: string | null;
 }
 
 export type Section =
@@ -85,6 +100,7 @@ export type Section =
   | 'discussion'
   | 'limitations'
   | 'supplementary'
+  | 'claims'
   | 'other';
 
 export interface Chunk {

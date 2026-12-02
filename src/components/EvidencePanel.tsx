@@ -36,7 +36,7 @@ const REVIEW: { id: ReviewStatus; label: string }[] = [
 ];
 const SECTION_LABEL: Record<string, string> = {
   abstract: '摘要', introduction: '前言', methods: '方法', results: '結果', discussion: '討論',
-  limitations: '限制', supplementary: '補充資料', other: '其他',
+  limitations: '限制', supplementary: '補充資料', claims: '請求項', other: '其他',
 };
 
 function Highlighted({ text, start, end }: { text: string; start?: number; end?: number }) {

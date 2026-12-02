@@ -176,6 +176,7 @@ label.field > span { display: block; font-size: calc(12px * var(--fs)); color: v
 .badge.ok { color: var(--ok); background: var(--ok-bg); border-color: transparent; }
 .badge.warn { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
 .badge.bad { color: var(--bad); background: var(--bad-bg); border-color: transparent; }
+.badge.patent { color: #7c3aed; background: rgba(124, 58, 237, .1); border-color: transparent; text-decoration: none; }
 .badge.solid { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 .chip {

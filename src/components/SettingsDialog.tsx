@@ -216,6 +216,19 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
             <input type="text" value={src.openAlexApiKey} onChange={(e) => saveSrc({ openAlexApiKey: e.target.value.trim() })} autoComplete="off" />
           </label>
         </div>
+        <div className="small muted" style={{ marginTop: 10 }}>
+          專利：EPO（歐洲專利局）的 Open Patent Services 免費，收錄美國、中國、日本、台灣、歐洲、WIPO 等全球專利，每週 4 GB 流量。
+          到 <a href="https://developers.epo.org/" target="_blank" rel="noreferrer">developers.epo.org</a> 免費註冊 → My Apps 新增一個 App → 複製 Consumer Key 與 Consumer Secret 貼在下面。
+          之後在搜尋的「資料庫」選「EPO 專利」就能找專利；EP、WO 專利還能抓請求項當證據。
+        </div>
+        <div className="grid2" style={{ marginTop: 8 }}>
+          <label className="field"><span>EPO Consumer Key</span>
+            <input type="text" value={src.epoKey} onChange={(e) => saveSrc({ epoKey: e.target.value.trim() })} autoComplete="off" />
+          </label>
+          <label className="field"><span>EPO Consumer Secret</span>
+            <input type="password" value={src.epoSecret} onChange={(e) => saveSrc({ epoSecret: e.target.value.trim() })} autoComplete="off" />
+          </label>
+        </div>
 
         <h3 style={{ fontSize: 13, margin: '18px 0 6px' }}>Grabit（檔案庫）</h3>
         <GrabitSettingsPanel />

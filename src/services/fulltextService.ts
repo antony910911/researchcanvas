@@ -5,6 +5,7 @@ import { poolPaperIds } from '../db/repo';
 import type { Chunk, FullTextStatus, ID, Paper } from '../domain/types';
 import { uid } from '../domain/types';
 import { fetchEpmcFullText, lookupEpmc } from '../sources/europepmc';
+import { epoCreds, EPO_NO_KEY_MSG, fetchEpoClaims } from '../sources/epo';
 import { sha256Hex } from '../sources/text';
 
 export interface FullTextReport {
@@ -24,6 +25,7 @@ export async function fetchFullTextForPaper(paperId: ID): Promise<FullTextReport
   const done = (status: FullTextStatus, note: string, added = 0): FullTextReport => ({ paperId, status, added, note });
   if (paper.isMock) return done(paper.fullTextStatus, 'MOCK 文獻不連線');
   if (paper.fullTextStatus === 'full_text') return done('full_text', '已有全文');
+  if (paper.patent) return fetchPatentClaims(paper, done);
 
   let pmcid = paper.externalIds.pmcid;
   if (!pmcid && (paper.externalIds.pmid || paper.externalIds.doi)) {
@@ -56,6 +58,29 @@ export async function fetchFullTextForPaper(paperId: ID): Promise<FullTextReport
     chunks.push({ ...c, id: uid(), paperId: paper.id, ordinal: start + c.ordinal, textHash: await sha256Hex(c.text) });
   }
   const note = `已取得 Europe PMC 開放全文（${chunks.length} 段）`;
+  await db.transaction('rw', db.papers, db.chunks, async () => {
+    await db.chunks.bulkAdd(chunks);
+    await mark(paper, { fullTextStatus: 'full_text', fullTextNote: note });
+  });
+  return done('full_text', note, chunks.length);
+}
+
+/** 專利的「全文」：取請求項（claims），每一項是一段，可以當證據引用 */
+async function fetchPatentClaims(paper: Paper, done: (s: FullTextStatus, note: string, added?: number) => FullTextReport): Promise<FullTextReport> {
+  const creds = epoCreds();
+  if (!creds) return done(paper.fullTextStatus, EPO_NO_KEY_MSG);
+  const claims = await fetchEpoClaims(paper.patent!, creds);
+  if (!claims?.length) {
+    const note = 'EPO 沒有這件專利的請求項全文（通常只有 EP、WO 等少數專利局提供），可以到 Espacenet 看原文';
+    await mark(paper, { fullTextNote: note });
+    return done(paper.fullTextStatus, note);
+  }
+  const start = await db.chunks.where('paperId').equals(paper.id).count();
+  const chunks: Chunk[] = [];
+  for (const [i, text] of claims.entries()) {
+    chunks.push({ id: uid(), paperId: paper.id, section: 'claims', ordinal: start + i, text, page: null, xmlParagraphId: `claim-${i + 1}`, textHash: await sha256Hex(text) });
+  }
+  const note = `已取得 EPO 請求項（${chunks.length} 項）`;
   await db.transaction('rw', db.papers, db.chunks, async () => {
     await db.chunks.bulkAdd(chunks);
     await mark(paper, { fullTextStatus: 'full_text', fullTextNote: note });

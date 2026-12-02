@@ -59,6 +59,7 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
         totals.pubmed !== null && `PubMed ${totals.pubmed.toLocaleString()} 篇`,
         totals.europepmc !== null && `Europe PMC ${totals.europepmc.toLocaleString()} 篇`,
         totals.openalex !== null && `OpenAlex ${totals.openalex.toLocaleString()} 篇`,
+        totals.epo !== null && `EPO ${totals.epo.toLocaleString()} 件專利`,
       ].filter(Boolean).join('、');
       setTotalsText(tot ? `資料庫裡符合的總數：${tot}；依相關性合併去重後取前 ${limit} 篇，實際得到 ${paperIds.length} 篇` : '');
       toast(`取回 ${paperIds.length} 篇（${secs} 秒）${note ? '。' + note : ''}`);

@@ -54,7 +54,11 @@ export async function upsertSourceResults(results: SourceResult[]): Promise<ID[]
     let existing: Paper | undefined;
     if (pmid) existing = await db.papers.where('externalIds.pmid').equals(pmid).first();
     if (!existing && doi) existing = await db.papers.where('externalIds.doi').equals(doi).first();
-    if (!existing && !r.paper.isMock) {
+    const pat = r.paper.patent;
+    if (pat) {
+      // 專利用公開號比對（不同專利常常標題一樣，例如「Solar cell」）
+      existing = await db.papers.filter((p) => !!p.patent && p.patent.country === pat.country && p.patent.number === pat.number && p.patent.kind === pat.kind).first();
+    } else if (!existing && !r.paper.isMock) {
       // 沒有共同識別碼時，以正規化標題 + 年份比對（避免同一篇在不同來源重複出現）
       const t = normTitle(r.paper.title);
       existing = await db.papers.filter((p) => !p.isMock && p.year === r.paper.year && normTitle(p.title) === t).first();

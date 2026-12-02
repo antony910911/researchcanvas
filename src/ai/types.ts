@@ -1,7 +1,7 @@
-import type { ClaimKind, KeywordSet, Purpose, Section } from '../domain/types';
+import type { ClaimKind, KeywordSet, Purpose, QuestionSuggestion, Section } from '../domain/types';
 
 export type ProviderId = 'mock' | 'claude' | 'openai' | 'gemini' | 'ollama';
-export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support';
+export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'propose_questions' | 'follow_up';
 
 export interface HealthStatus {
   ok: boolean;
@@ -88,4 +88,29 @@ export interface JudgeOutput {
   /** 從段落逐字複製的引文 */
   quote: string | null;
   rationale: string;
+}
+
+/** 問題引擎：依主題、研究目的與初步檢索到的文獻，提出第一輪問題 */
+export interface ProposeInput {
+  topic: string;
+  aim: string;
+  /** 初步檢索到的文獻（只有標題與摘要開頭） */
+  papers: { title: string; year: number | null; snippet: string }[];
+  /** 白板上已經有的問題，避免重複 */
+  existing: string[];
+}
+export interface ProposeOutput {
+  questions: QuestionSuggestion[];
+}
+
+/** 問題引擎：依一個問題的答案提出追問 */
+export interface FollowUpInput {
+  topic: string;
+  question: string;
+  claims: { text: string; kind: ClaimKind; status: string }[];
+  gaps: string[];
+  existing: string[];
+}
+export interface FollowUpOutput {
+  questions: QuestionSuggestion[];
 }

@@ -4,7 +4,10 @@ import { db } from '../db/db';
 import { poolPaperIds, removeFromPool, setPoolLocked } from '../db/repo';
 import type { FullTextStatus, Paper, Project, Question } from '../domain/types';
 import { useOpenPaper } from './PaperViewer';
-import { MockBadge, useToast } from './ui';
+import { grabitReady } from '../sources/grabit';
+import { saveToGrabit } from '../services/grabitService';
+import PdfImportDialog from './PdfImportDialog';
+import { Fold, MockBadge, useToast } from './ui';
 
 export const FULLTEXT_LABEL: Record<FullTextStatus, { text: string; cls: string }> = {
   full_text: { text: '全文', cls: 'ok' },
@@ -28,6 +31,7 @@ export function PaperRow({ paper, action, viewer = true, children }: { paper: Pa
         {paper.isMock && <MockBadge title="虛構文獻，僅供測試介面" />}
         {!paper.isMock && <span className="badge">{SOURCE_LABEL[paper.source] ?? paper.source}</span>}
         {paper.externalIds.pmid && <span className="badge">PMID {paper.externalIds.pmid}</span>}
+        {paper.grabitFileId ? <span className="badge" title="PDF 來自 Grabit">Grabit</span> : paper.grabitSavedAt ? <span className="badge" title={`已存到 Grabit：${new Date(paper.grabitSavedAt).toLocaleString()}`}>已存 Grabit</span> : null}
         {viewer && <button className="btn ghost small" onClick={() => openPaper({ paperId: paper.id })}>原文</button>}
         {action}
       </div>
@@ -60,10 +64,36 @@ function useUsedIn(projectId: string) {
   }, [projectId]);
 }
 
-export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchFullText, ftProgress }: {
+export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchFullText, ftProgress, onOpenSettings }: {
   project: Project; onSelectNote: (id: string) => void; onOpenTopic: () => void; onFetchFullText: () => void; ftProgress: string | null;
+  onOpenSettings: () => void;
 }) {
   const toast = useToast();
+  const [importOpen, setImportOpen] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
+  const canSave = grabitReady();
+
+  /** 存到 Grabit：一篇或整個文獻池（略過 MOCK） */
+  const save = async (list: Paper[]) => {
+    const real = list.filter((p) => !p.isMock);
+    if (!real.length) return toast('沒有可以存的文獻（MOCK 文獻不存）', true);
+    let ok = 0;
+    const errors: string[] = [];
+    let last = '';
+    for (const [i, p] of real.entries()) {
+      setSaving(real.length > 1 ? `存到 Grabit ${i + 1}/${real.length}…` : p.id);
+      try {
+        last = (await saveToGrabit(p.id, project.name)).note;
+        ok++;
+      } catch (e) {
+        errors.push((e as Error).message);
+        if (/金鑰|連不到|只能檢視/.test((e as Error).message)) break;
+      }
+    }
+    setSaving(null);
+    if (errors.length) toast(`已存 ${ok} 篇；${errors.length} 篇失敗：${errors[0]}`, true);
+    else toast(real.length === 1 ? `已存到 Grabit：${last}` : `已存 ${ok} 篇到 Grabit`);
+  };
   const v = project.currentPoolVersion;
   const papers = useLiveQuery(async () => {
     const ids = await poolPaperIds(project.id, v);
@@ -90,6 +120,7 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
         </div>
         <div className="row">
           <button className="btn small" onClick={onOpenTopic}>搜尋與加入</button>
+          <button className="btn small" onClick={() => setImportOpen(true)} title="從 Grabit 或電腦匯入 PDF，讀出全文加入文獻池">匯入 PDF</button>
           <button
             className="btn small"
             onClick={() => setPoolLocked(project.id, !project.poolLocked)}
@@ -97,6 +128,11 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
           >
             {project.poolLocked ? '解除鎖定' : `鎖定 v${v}`}
           </button>
+          {canSave && !!papers?.some((p) => !p.isMock) && (
+            <button className="btn small" onClick={() => papers && save(papers)} disabled={!!saving} title="把文獻池的每篇文獻存成 Markdown（書目、摘要、全文段落）到 Grabit；有開放取用 PDF 時一起存">
+              {saving && saving.startsWith('存到') ? saving : '全部存到 Grabit'}
+            </button>
+          )}
           {(pending > 0 || ftProgress) && (
             <button className="btn small" onClick={onFetchFullText} disabled={!!ftProgress} title="從 Europe PMC 取得開放取用全文">
               {ftProgress ?? `取得全文（${pending}）`}
@@ -105,7 +141,7 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
         </div>
       </div>
 
-      <div className="section">
+      <Fold id="pool.papers" title={`文獻（${papers?.length ?? 0}）`}>
         {papers?.length === 0 && <div className="muted small">文獻池是空的。按「搜尋與加入」以自然語言建立檢索。</div>}
         {!!papers?.length && (
           <div className="howto" style={{ marginBottom: 8 }}>
@@ -118,7 +154,13 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
             key={p.id}
             paper={p}
             action={
-              !project.poolLocked && (
+              <>
+              {canSave && !p.isMock && (
+                <button className="btn ghost small" onClick={() => save([p])} disabled={!!saving} title="存到 Grabit（Markdown；有開放取用 PDF 時一起存）">
+                  {saving === p.id ? '存檔中…' : '存到 Grabit'}
+                </button>
+              )}
+              {!project.poolLocked && (
                 <button
                   className="btn ghost small"
                   onClick={() => removeFromPool(project.id, p.id).catch((e) => toast(e.message, true))}
@@ -126,7 +168,8 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
                 >
                   移除
                 </button>
-              )
+              )}
+              </>
             }
           >
             {usedIn?.get(p.id)?.length ? (
@@ -140,10 +183,11 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
             ) : null}
           </PaperRow>
         ))}
-      </div>
+      </Fold>
 
-      <div className="section">
-        <h3>檢索紀錄</h3>
+      {importOpen && <PdfImportDialog project={project} onClose={() => setImportOpen(false)} onOpenSettings={() => { setImportOpen(false); onOpenSettings(); }} />}
+
+      <Fold id="pool.runs" title={`檢索紀錄（${runs?.length ?? 0}）`}>
         {runs?.length === 0 && <div className="muted small">尚無</div>}
         {runs?.map((r) => (
           <div key={r.id} className="small" style={{ marginBottom: 10 }}>
@@ -157,7 +201,7 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
             <div className="muted">→ {r.resultPaperIds.length} 篇結果</div>
           </div>
         ))}
-      </div>
+      </Fold>
     </>
   );
 }

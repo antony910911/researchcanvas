@@ -52,3 +52,38 @@ export function download(filename: string, content: string, type: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+const FOLD_KEY = 'rc.fold';
+function readFolds(): Record<string, boolean> {
+  try { return JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}'); } catch { return {}; }
+}
+
+/**
+ * 可收合的區塊：點標題展開／收起，記住這台裝置上次的狀態。
+ * open／onOpenChange 可由外部控制（例如點 [E1] 時自動展開證據）。
+ */
+export function Fold({ id, title, extra, defaultOpen = false, open: openProp, onOpenChange, children }: {
+  id: string; title: ReactNode; extra?: ReactNode; defaultOpen?: boolean;
+  open?: boolean; onOpenChange?: (open: boolean) => void; children: ReactNode;
+}) {
+  const [own, setOwn] = useState(() => readFolds()[id] ?? defaultOpen);
+  const open = openProp ?? own;
+  const toggle = () => {
+    const next = !open;
+    setOwn(next);
+    onOpenChange?.(next);
+    try { localStorage.setItem(FOLD_KEY, JSON.stringify({ ...readFolds(), [id]: next })); } catch { /* ignore */ }
+  };
+  return (
+    <div className={'section fold' + (open ? ' open' : '')}>
+      <h3 className="fold-head">
+        <button className="fold-toggle" onClick={toggle} aria-expanded={open}>
+          <span className="fold-caret" aria-hidden="true">▸</span>
+          <span className="grow">{title}</span>
+        </button>
+        {extra}
+      </h3>
+      {open && <div className="fold-body">{children}</div>}
+    </div>
+  );
+}

@@ -10,7 +10,10 @@ import type { Answer, Chunk, Claim, ClaimKind, Evidence, Paper, Purpose, Questio
 import { analyzeQuestion } from '../services/questionService';
 import { useOpenPaper } from './PaperViewer';
 import ImportCheckView from './ImportCheckView';
-import { MockBadge, useToast } from './ui';
+import NoteSearch from './NoteSearch';
+import { EXPLORE, EXPLORE_ORDER } from './explore';
+import { addFollowUp, suggestFollowUps } from '../services/questionEngine';
+import { Fold, MockBadge, useToast } from './ui';
 
 const KIND: Record<ClaimKind, { label: string; desc: string }> = {
   fact: { label: '事實', desc: '原文直接陳述的觀察或數據' },
@@ -84,19 +87,18 @@ function AnswerView({ answer }: { answer: Answer }) {
   const refs = useRef(new Map<string, HTMLDivElement>());
   const evIndex = new Map(answer.evidence.map((e, i) => [e.id, i + 1]));
 
+  const [evOpen, setEvOpen] = useState<boolean | undefined>(undefined);
   const goto = (id: string) => {
     setActive(id);
-    refs.current.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setEvOpen(true); // 證據區收起時先展開
+    setTimeout(() => refs.current.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30);
   };
 
   const groups: ClaimKind[] = ['fact', 'author_interpretation', 'ai_inference'];
   return (
     <>
-      <div className="section">
-        <h3><span className="grow">結論</span>
-          {answer.isMock && <MockBadge title="Mock provider 產生，非真實模型" />}
-          <span className="badge">池 v{answer.poolVersion}</span>
-        </h3>
+      <Fold id="ev.claims" defaultOpen title={`結論（${answer.claims.length}）`}
+        extra={<>{answer.isMock && <MockBadge title="Mock provider 產生，非真實模型" />}<span className="badge">池 v{answer.poolVersion}</span></>}>
         <div className="small muted" style={{ marginBottom: 6 }}>
           {answer.provider}/{answer.model} · {new Date(answer.createdAt).toLocaleString()}
         </div>
@@ -124,11 +126,10 @@ function AnswerView({ answer }: { answer: Answer }) {
         <p className="small muted" style={{ marginBottom: 0 }}>
           「引文已比對」只代表引文確實存在於原文，不代表它支持結論，請人工確認。
         </p>
-      </div>
+      </Fold>
 
       {answer.measurements.length > 0 && (
-        <div className="section">
-          <h3>數值</h3>
+        <Fold id="ev.numbers" defaultOpen title={`數值（${answer.measurements.length}）`}>
           <table className="meas">
             <thead><tr><th>數值</th><th>單位</th><th>基準</th><th>條件</th><th>出處</th></tr></thead>
             <tbody>
@@ -142,11 +143,10 @@ function AnswerView({ answer }: { answer: Answer }) {
             </tbody>
           </table>
           <p className="small muted" style={{ marginBottom: 0 }}>找數字的完成標準：數值、單位、基準、條件、出處齊全。缺欄位請回原文確認。</p>
-        </div>
+        </Fold>
       )}
 
-      <div className="section">
-        <h3>原文證據（{answer.evidence.length}）</h3>
+      <Fold id="ev.evidence" title={`原文證據（${answer.evidence.length}）`} open={evOpen} onOpenChange={setEvOpen}>
         {answer.evidence.length === 0 && <div className="small muted">沒有找到可引用的段落。</div>}
         {answer.evidence.map((e, i) => (
           <EvidenceCard
@@ -159,16 +159,15 @@ function AnswerView({ answer }: { answer: Answer }) {
             refEl={(el) => { if (el) refs.current.set(e.id, el); }}
           />
         ))}
-      </div>
+      </Fold>
 
       {(answer.gaps.length > 0 || answer.limitations.length > 0) && (
-        <div className="section">
-          <h3>缺口與限制</h3>
+        <Fold id="ev.gaps" title={`缺口與限制（${answer.gaps.length + answer.limitations.length}）`}>
           <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
             {answer.gaps.map((g, i) => <li key={'g' + i}>{g}</li>)}
             {answer.limitations.map((g, i) => <li key={'l' + i} className="muted">{g}</li>)}
           </ul>
-        </div>
+        </Fold>
       )}
     </>
   );
@@ -182,10 +181,12 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
   const [text, setText] = useState('');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setViewId(null);
+    setSearchOpen(false);
   }, [questionId]);
   useEffect(() => {
     if (q) {
@@ -197,6 +198,10 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
 
   if (!q) return null;
   const answer = answers?.find((a) => a.id === (viewId ?? q.latestAnswerId));
+
+  // 證據太少：通過原文比對的段落少於 2 段，或大部分結論證據不足
+  const verifiedCount = answer?.evidence.filter((e) => e.verification === 'verified_quote').length ?? 0;
+  const weak = !!answer && (verifiedCount < 2 || answer.claims.filter((c) => c.status === 'insufficient_evidence').length * 2 > answer.claims.length);
 
   const edit = (label: string, patch: Partial<Question>, key?: string) => undoable(q.projectId, label, () => updateQuestion(q.id, patch), key);
   const saveText = () => text !== q.text && edit('修改文字', { text });
@@ -239,7 +244,41 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
           placeholder="一張便利貼一個問題，例如：VFA/鹼度比的警戒門檻是多少？"
           style={{ fontSize: 15, fontWeight: 500 }}
         />
-        <div className="small muted" style={{ margin: '10px 0 6px' }}>便利貼顏色</div>
+        <div className="row" style={{ marginTop: 12 }}>
+          <button className="btn primary" onClick={analyze} disabled={busy}>
+            {busy ? '檢索中…' : q.latestAnswerId ? '重新檢索並回答' : '池內二次檢索並回答'}
+          </button>
+          <button className={'btn small' + (searchOpen ? ' on' : '')} onClick={() => setSearchOpen((v) => !v)} disabled={!text.trim()}
+            title="文獻池裡沒有能回答這個問題的文獻時，用這張便利貼的問題另外搜尋，把找到的文獻加進文獻池">
+            🔎 補檢索
+          </button>
+          <button className="btn ghost small danger" onClick={() => {
+            if (window.confirm('刪除這張便利貼及其所有答案？（可以在白板上按 ↶ 復原）')) { undoable(q.projectId, '刪除便利貼', () => deleteQuestion(q.id)); onClose(); }
+          }}>刪除</button>
+        </div>
+        {q.keywords.length > 0 && (
+          <div className="small muted" style={{ marginTop: 8 }}>檢索關鍵字：{q.keywords.join(', ')}</div>
+        )}
+        {q.origin && (
+          <div className="small muted" style={{ marginTop: 8 }}>
+            🧭 AI 提出的{q.origin.by === 'ai_follow_up' ? '追問' : '第一輪問題'}{q.origin.isMock ? '（MOCK）' : ''}：{q.origin.why || '—'}
+          </div>
+        )}
+        <div className="explore-row" role="radiogroup" aria-label="探索狀態">
+          <span className="small muted">探索狀態</span>
+          {EXPLORE_ORDER.map((st) => (
+            <button key={st} role="radio" aria-checked={(q.explore ?? 'open') === st}
+              className={'chip explore-chip ' + EXPLORE[st].cls + ((q.explore ?? 'open') === st ? ' on' : '')}
+              title={EXPLORE[st].desc} onClick={() => edit('修改探索狀態', { explore: st })}>
+              {EXPLORE[st].icon} {EXPLORE[st].label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Fold id="ev.meta" title={<>顏色與研究目的 <span className="muted" style={{ fontWeight: 600 }}>· {q.purposes.length ? q.purposes.map((t) => PURPOSES.find((p) => p.id === t.purpose)!.label).join('、') : '未設定'}</span></>}
+        extra={<span className="fold-dot" style={{ background: q.color ?? '#2b5fae' }} />}>
+        <div className="small muted" style={{ margin: '0 0 6px' }}>便利貼顏色</div>
         <NoteSwatches value={q.color} onChange={(c) => edit('換顏色', { color: c }, 'color:' + q.id)} />
         <div className="small muted" style={{ margin: '12px 0 6px' }}>研究目的（可多選；虛線＝AI 建議，點選即確認為手動）</div>
         <div className="row" style={{ gap: 6 }}>
@@ -258,18 +297,21 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
             完成標準：{q.purposes.map((t) => PURPOSES.find((p) => p.id === t.purpose)!.done).join('；')}
           </div>
         )}
-        <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn primary" onClick={analyze} disabled={busy}>
-            {busy ? '檢索中…' : q.latestAnswerId ? '重新檢索並回答' : '池內二次檢索並回答'}
-          </button>
-          <button className="btn ghost small danger" onClick={() => {
-            if (window.confirm('刪除這張便利貼及其所有答案？（可以在白板上按 ↶ 復原）')) { undoable(q.projectId, '刪除便利貼', () => deleteQuestion(q.id)); onClose(); }
-          }}>刪除</button>
+      </Fold>
+
+      {weak && !searchOpen && (
+        <div className="section">
+          <div className="weak-hint">
+            <div><strong>文獻池裡的證據不太夠回答這個問題</strong>（{verifiedCount} 段原文證據）。可以用這張便利貼的問題另外搜尋，把找到的文獻補進文獻池。</div>
+            <button className="btn small primary" onClick={() => setSearchOpen(true)}>🔎 為這張便利貼補檢索</button>
+          </div>
         </div>
-        {q.keywords.length > 0 && (
-          <div className="small muted" style={{ marginTop: 8 }}>檢索關鍵字：{q.keywords.join(', ')}</div>
-        )}
-      </div>
+      )}
+      {searchOpen && (
+        <div className="section">
+          <NoteSearch q={q} onClose={() => setSearchOpen(false)} onAnswered={() => setViewId(null)} />
+        </div>
+      )}
 
       {q.importCheck && <ImportCheckView check={q.importCheck} />}
 
@@ -290,8 +332,9 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
 
       {answer && <AnswerView answer={answer} />}
 
-      <div className="section">
-        <h3>我的理解與審核</h3>
+      {answer && answer.id === q.latestAnswerId && <FollowUps q={q} />}
+
+      <Fold id="ev.review" defaultOpen title={`我的理解與審核 · ${REVIEW.find((r) => r.id === q.reviewStatus)?.label ?? ''}`}>
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="用自己的話寫下結論、疑問、要回原文確認的地方…" />
         <label className="field" style={{ marginTop: 8 }}>
           <span>人工審核狀態</span>
@@ -299,7 +342,69 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
             {REVIEW.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
         </label>
-      </div>
+      </Fold>
     </>
+  );
+}
+
+/** 根據答案建議追問：選了才加到白板，並從這張便利貼連線過去 */
+function FollowUps({ q }: { q: Question }) {
+  const toast = useToast();
+  const provider = getActiveProvider();
+  const [busy, setBusy] = useState(false);
+  const cached = q.followUps?.answerId === q.latestAnswerId ? q.followUps : null;
+  const children = useLiveQuery(() => db.questions.where('projectId').equals(q.projectId).filter((x) => x.origin?.parentId === q.id).toArray(), [q.id]);
+  const added = new Set(children?.map((c) => c.text));
+
+  const ask = async (force = false) => {
+    setBusy(true);
+    try {
+      await suggestFollowUps(provider, q.id, force);
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const add = async (i: number) => {
+    const s = cached!.items[i];
+    await undoable(q.projectId, '加入追問', () => addFollowUp(q.id, s));
+    toast('已加到白板，從這張便利貼連了一條線過去');
+  };
+
+  return (
+    <Fold id="ev.followups" defaultOpen title={`💡 下一步可以問什麼${cached ? `（${cached.items.length}）` : ''}`}
+      extra={cached?.isMock ? <MockBadge title="Mock provider 用模板產生" /> : undefined}>
+      {!cached ? (
+        <>
+          <div className="small muted" style={{ marginBottom: 8 }}>
+            依這個答案裡還不清楚、證據不足或值得深入的地方，請 AI 提出 2–3 個追問，讓問題從廣泛逐步收斂到可以驗證的具體問題。用 1 次 AI 呼叫。
+          </div>
+          <button className="btn small" onClick={() => ask()} disabled={busy}>{busy ? '思考中…' : '建議追問'}{provider.isMock ? '（MOCK）' : ''}</button>
+        </>
+      ) : (
+        <>
+          {cached.items.map((s, i) => {
+            const done = added.has(s.text);
+            return (
+              <div key={i} className="followup">
+                <div className="grow">
+                  <div>
+                    <span className={`ptag p-${s.purpose}`} style={{ marginRight: 6 }}>{PURPOSES.find((p) => p.id === s.purpose)?.label}</span>
+                    {s.text}
+                  </div>
+                  {s.why && <div className="small muted">💭 {s.why}</div>}
+                </div>
+                <button className="btn small" onClick={() => add(i)} disabled={done}>{done ? '已加入' : '＋ 加到白板'}</button>
+              </div>
+            );
+          })}
+          <div className="row" style={{ marginTop: 6 }}>
+            <span className="small muted grow">追問是 AI 的建議，不是結論；選了才會加到白板。</span>
+            <button className="btn ghost small" onClick={() => ask(true)} disabled={busy}>{busy ? '思考中…' : '換一批'}</button>
+          </div>
+        </>
+      )}
+    </Fold>
   );
 }

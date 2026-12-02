@@ -1,6 +1,6 @@
 // 結構化輸出驗證：模型回傳格式不合法時拋錯（不靜默修補、不切換服務）
 import type { ClaimKind, Purpose } from '../domain/types';
-import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, JudgeOutput } from './types';
+import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, FollowUpOutput, JudgeOutput, ProposeOutput } from './types';
 
 class SchemaError extends Error {
   constructor(msg: string) {
@@ -116,4 +116,25 @@ export function parseModelJson(text: string): unknown {
     }
     throw new SchemaError('模型沒有回傳合法的 JSON');
   }
+}
+
+function suggestions(v: unknown, max: number) {
+  if (!isObj(v) || !Array.isArray(v.questions)) throw new SchemaError('questions 必須是陣列');
+  const seen = new Set<string>();
+  const out = v.questions.map((q, i) => {
+    if (!isObj(q)) throw new SchemaError(`questions[${i}]`);
+    const purpose = str(q.purpose, `questions[${i}].purpose`) as Purpose;
+    if (!PURPOSES.includes(purpose)) throw new SchemaError(`questions[${i}].purpose 未知`);
+    return { text: str(q.text, `questions[${i}].text`).trim(), purpose, why: typeof q.why === 'string' ? q.why.trim() : '' };
+  }).filter((q) => q.text && !seen.has(q.text) && seen.add(q.text));
+  if (!out.length) throw new SchemaError('沒有任何問題');
+  return out.slice(0, max);
+}
+
+export function validatePropose(v: unknown): ProposeOutput {
+  return { questions: suggestions(v, 20) };
+}
+
+export function validateFollowUp(v: unknown): FollowUpOutput {
+  return { questions: suggestions(v, 3) };
 }

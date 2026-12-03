@@ -4,7 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, ResearchDB, useDatabase } from '../src/db/db';
 import { createProject, createQuestion, deleteQuestion, updateQuestion } from '../src/db/repo';
-import { claimSync, syncHealth, syncNow } from '../src/sync/engine';
+import { claimSync, PUSH_ORDER, syncHealth, syncNow } from '../src/sync/engine';
+import { SYNC_TABLES } from '../src/db/db';
+import { MAX_PULL_CHARS } from '../worker/sync';
 import { consumeSyncLink, syncLink } from '../src/sync/link';
 import { getSyncSettings } from '../src/sync/settings';
 import { generateSyncKey, setSyncSettings } from '../src/sync/settings';
@@ -260,6 +262,99 @@ describe('跨裝置同步', () => {
     useDatabase(B);
     await syncNow();
     expect(await B.questions.where('projectId').equals(p.id).count()).toBe(95);
+  });
+
+  it('上傳順序涵蓋所有同步的資料表', () => {
+    expect([...PUSH_ORDER].sort()).toEqual([...SYNC_TABLES].sort());
+  });
+
+  /** 一個有文獻段落的專案：段落很多，排在便利貼後面上傳 */
+  async function bigProject() {
+    const p = await createProject('大專案');
+    for (let i = 0; i < 5; i++) await createQuestion(p.id, `Q${i}`, i, 0);
+    const now = Date.now();
+    await db.papers.add({ id: 'paper1', ownerId: 'local', createdAt: now, updatedAt: now, title: '一篇文獻' } as never);
+    await db.chunks.bulkAdd(Array.from({ length: 200 }, (_, i) => ({ id: `c${i}`, paperId: 'paper1', section: 'body', ordinal: i, text: 'x'.repeat(500), page: null, xmlParagraphId: null, textHash: `h${i}` })) as never);
+    return p;
+  }
+
+  it('上傳到一半斷掉：便利貼已經先傳上去，下次從斷點接著傳，不重頭來', async () => {
+    const A = await device('A');
+    const B = await device('B');
+    useDatabase(A);
+    const p = await bigProject();
+    // 文獻段落傳了一批之後就斷線（例如 iPad 進背景）
+    let chunkPushes = 0;
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (input.includes('/push') && String(init?.body).includes('"t":"chunks"') && ++chunkPushes > 1) throw new TypeError('network down');
+      return real(input, init);
+    });
+    await expect(syncNow()).rejects.toThrow(/上傳「文獻段落」時失敗/);
+    vi.stubGlobal('fetch', real);
+
+    // 另一台已經看得到便利貼和文獻
+    useDatabase(B);
+    await syncNow();
+    expect(await B.questions.where('projectId').equals(p.id).count()).toBe(5);
+    expect(await B.papers.count()).toBe(1);
+
+    // A 再同步：只傳剩下的段落
+    useDatabase(A);
+    let pushed = 0;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (input.includes('/push')) pushed += (JSON.parse(String(init?.body)).records as { t: string }[]).filter((r) => r.t === 'chunks').length;
+      return real(input, init);
+    });
+    await syncNow();
+    vi.stubGlobal('fetch', real);
+    expect(pushed).toBeLessThanOrEqual(161); // 已經傳過的那一批不再傳
+    useDatabase(B);
+    await syncNow();
+    expect(await B.chunks.count()).toBe(200);
+  });
+
+  it('太大存不下的資料略過並告訴使用者，其他資料照常同步', async () => {
+    const A = await device('A');
+    const B = await device('B');
+    useDatabase(A);
+    const p = await createProject('P');
+    await createQuestion(p.id, '正常的便利貼', 0, 0);
+    const now = Date.now();
+    await db.papers.add({ id: 'huge', ownerId: 'local', createdAt: now, updatedAt: now, title: '超大文獻', abstract: 'y'.repeat(2_000_000) } as never);
+    const r = await syncNow();
+    expect(r.skipped).toEqual(['文獻：超大文獻']);
+    useDatabase(B);
+    await syncNow();
+    expect(await B.questions.count()).toBe(1);
+    expect(await B.papers.count()).toBe(0);
+  });
+
+  it('下載一頁的資料量有上限，大量資料分成多頁', async () => {
+    const A = await device('A');
+    const B = await device('B');
+    useDatabase(A);
+    const now = Date.now();
+    // 每篇約 300 KB：一頁塞不下全部
+    await db.papers.bulkAdd(Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, ownerId: 'local', createdAt: now, updatedAt: now, title: `T${i}`, abstract: 'z'.repeat(300_000) })) as never);
+    await syncNow();
+    useDatabase(B);
+    let pulls = 0;
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (input.includes('/pull')) {
+        pulls++;
+        const res = await real(input, init);
+        const text = await res.clone().text();
+        expect(text.length).toBeLessThan(MAX_PULL_CHARS + 400_000);
+        return res;
+      }
+      return real(input, init);
+    });
+    await syncNow();
+    vi.stubGlobal('fetch', real);
+    expect(pulls).toBeGreaterThanOrEqual(3);
+    expect(await B.papers.count()).toBe(8);
   });
 
   it('金鑰錯誤時清楚報錯', async () => {

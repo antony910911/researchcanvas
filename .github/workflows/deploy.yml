@@ -74,5 +74,5 @@ jobs:
             echo "- App：${{ steps.app.outputs.url }}"
             echo "- 說明書：${{ steps.docs.outputs.url }}"
             echo ""
-            echo "第一次部署後，請依 docs/SETUP.md 第 3 節設定同步金鑰（SYNC_TOKENS）。"
+            echo "第一次部署後，開啟 App → 設定 → 跨裝置同步 → 按「在這台裝置開啟同步」，其他步驟見 docs/SETUP.md。"
           } >> "$GITHUB_STEP_SUMMARY"

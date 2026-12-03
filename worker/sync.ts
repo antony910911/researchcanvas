@@ -3,7 +3,7 @@ import type { D1Database } from './d1';
 
 /** 允許同步的本機資料表（與 src/db/db.ts 一致） */
 export const SYNC_TABLES = [
-  'projects', 'searchRuns', 'papers', 'chunks', 'poolEntries', 'questions', 'answers', 'edges', 'modelRuns', 'imports',
+  'projects', 'searchRuns', 'papers', 'chunks', 'poolEntries', 'questions', 'answers', 'edges', 'modelRuns', 'imports', 'cards',
   // 設定（API 金鑰等），只有一筆 id = prefs
   'settings',
 ] as const;

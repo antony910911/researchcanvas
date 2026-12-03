@@ -1,6 +1,6 @@
 // 各任務的提示詞。所有任務都要求只輸出 JSON，並由 validate.ts 驗證；證據引文再由證據閘門逐字比對。
 import { PURPOSES } from '../domain/purposes';
-import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, FollowUpInput, JudgeInput, ProposeInput, ReviewInput, JudgeClaimsInput } from './types';
+import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, FollowUpInput, JudgeInput, ProposeInput, ReviewInput, JudgeClaimsInput, SynthesizeInput } from './types';
 
 export interface Prompt {
   system: string;
@@ -89,6 +89,40 @@ ${passagesBlock(j.passages)}
 - rationale：一到兩句繁體中文，具體指出一致或不一致之處
 
 輸出格式：{"verdict": "supports"|"partial"|"contradicts"|"unrelated", "chunkId": "..."|null, "quote": "..."|null, "rationale": "..."}`,
+      };
+    }
+    case 'synthesize': {
+      const s = input as SynthesizeInput;
+      const STATUS = { ok: '證據已比對', needs_check: '待查核', insufficient_evidence: '證據不足' } as const;
+      const SUP = { supports: '原文支持', partial: '原文部分支持', contradicts: '原文相反', unrelated: '原文沒談到' } as const;
+      const notes = s.notes
+        .map((n) => {
+          const claims = n.claims
+            .map((c) => `  - 結論 ${c.index}［${STATUS[c.status]}${c.support ? '・' + SUP[c.support] : ''}${c.relation === 'refutes' ? '・反駁' : ''}］${c.text}${c.quotes.length ? `\n    原文：${c.quotes.map((q) => `「${q}」`).join(' ')}` : ''}`)
+            .join('\n');
+          return `【便利貼 ${n.index}】${n.question}${n.userNotes ? `\n  使用者筆記：${n.userNotes}` : ''}\n${claims || '  （還沒有答案）'}${n.gaps.length ? `\n  答案指出的缺口：${n.gaps.join('；')}` : ''}`;
+        })
+        .join('\n\n');
+      return {
+        system: COMMON,
+        user: `你是研究顧問。使用者在白板上累積了很多研究問題與附出處的結論，請幫他「收斂」：整理出現在能確定什麼、哪裡互相矛盾、還不知道什麼，並提出值得驗證的假說。
+研究主題：${s.topic || '未填'}
+
+${notes}
+
+產生四種卡片（全部用繁體中文）：
+- "knowledge" 知識卡：綜合多張便利貼後「目前可以確定什麼」。只能根據列出的結論，不可加入結論沒寫的事實或數字；證據待查核或不足時要在內文說明。
+- "conflict" 矛盾卡：哪些結論互相衝突或條件不同而結果不同。至少引用兩個結論，說明差異可能來自什麼（條件、方法、樣本）。
+- "hypothesis" 假說卡：根據知識卡提出一個可以驗證的新觀點，內文說明要怎麼驗證。必須明白寫出這是假說。
+- "gap" 未解問題卡：還沒有答案、證據不足、或答案指出的缺口。標題寫成一個問題。
+
+規則：
+1. 每張卡片：title 一句話（20 字內）；body 兩到四句。
+2. sources 列出依據：note 是便利貼編號，claims 是該便利貼的結論編號。knowledge 與 conflict 一定要有結論；hypothesis 與 gap 至少要有便利貼。不可編造編號。
+3. 重複的內容合併成一張，不要每張便利貼各寫一張。總共最多 12 張，以有用為主。
+4. duplicates：問的是同一件事的便利貼編號（每組至少兩個），沒有就空陣列。
+
+輸出格式：{"cards": [{"kind": "knowledge"|"conflict"|"hypothesis"|"gap", "title": "...", "body": "...", "sources": [{"note": 0, "claims": [0, 1]}]}], "duplicates": [[0, 3]]}`,
       };
     }
     case 'judge_claims': {

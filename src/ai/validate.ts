@@ -1,7 +1,7 @@
 // 結構化輸出驗證：模型回傳格式不合法時拋錯（不靜默修補、不切換服務）
 import type { ClaimKind, Purpose } from '../domain/types';
 import { REVIEWER_IDS, type ReviewerId } from '../domain/reviewers';
-import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, FollowUpOutput, JudgeOutput, ProposeOutput, ReviewItem, ReviewOutput, JudgeClaimsOutput, SupportVerdict } from './types';
+import type { AnswerOutput, ClassifyOutput, ExtractKeywordsOutput, FollowUpOutput, JudgeOutput, ProposeOutput, ReviewItem, ReviewOutput, JudgeClaimsOutput, SupportVerdict, SynthesizeOutput } from './types';
 
 class SchemaError extends Error {
   constructor(msg: string) {
@@ -105,6 +105,36 @@ export function validateAnswer(v: unknown): AnswerOutput {
     limitations: looseStrArr(v.limitations),
     gaps: looseStrArr(v.gaps),
   };
+}
+
+const INSIGHT_KINDS = ['knowledge', 'conflict', 'hypothesis', 'gap'] as const;
+const toInt = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && x.trim() !== '' ? Number(x) : NaN);
+
+/** 知識收斂的輸出：寬鬆處理，格式不對的卡片略過（不讓整批失敗） */
+export function validateSynthesize(v: unknown): SynthesizeOutput {
+  if (!isObj(v)) throw new SchemaError('必須是物件');
+  if (!Array.isArray(v.cards)) throw new SchemaError('cards 必須是陣列');
+  const cards: SynthesizeOutput['cards'] = [];
+  for (const c of v.cards) {
+    if (!isObj(c)) continue;
+    const kind = String(c.kind ?? '').toLowerCase();
+    const title = typeof c.title === 'string' ? c.title.trim() : '';
+    if (!(INSIGHT_KINDS as readonly string[]).includes(kind) || !title) continue;
+    const sources: SynthesizeOutput['cards'][number]['sources'] = [];
+    for (const s of Array.isArray(c.sources) ? c.sources : []) {
+      if (!isObj(s)) continue;
+      const note = toInt(s.note);
+      if (!Number.isInteger(note)) continue;
+      const claims = (Array.isArray(s.claims) ? s.claims : []).map(toInt).filter((n) => Number.isInteger(n));
+      sources.push({ note, claims });
+    }
+    cards.push({ kind: kind as SynthesizeOutput['cards'][number]['kind'], title, body: typeof c.body === 'string' ? c.body.trim() : '', sources });
+  }
+  const duplicates = (Array.isArray(v.duplicates) ? v.duplicates : [])
+    .filter(Array.isArray)
+    .map((g: unknown[]) => g.map(toInt).filter((n) => Number.isInteger(n)))
+    .filter((g: number[]) => g.length >= 2);
+  return { cards, duplicates };
 }
 
 export function validateJudgeClaims(v: unknown): JudgeClaimsOutput {

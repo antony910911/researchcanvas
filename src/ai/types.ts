@@ -2,7 +2,7 @@ import type { ReviewerId } from '../domain/reviewers';
 import type { ClaimKind, KeywordSet, Purpose, QuestionSuggestion, Section } from '../domain/types';
 
 export type ProviderId = 'mock' | 'claude' | 'openai' | 'gemini' | 'ollama';
-export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'judge_claims' | 'propose_questions' | 'follow_up' | 'review_question';
+export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'judge_claims' | 'synthesize' | 'propose_questions' | 'follow_up' | 'review_question';
 
 export interface HealthStatus {
   ok: boolean;
@@ -91,6 +91,23 @@ export interface JudgeClaimsOutput {
   judgements: { index: number; verdict: SupportVerdict; rationale: string }[];
 }
 export type SupportVerdict = 'supports' | 'partial' | 'contradicts' | 'unrelated';
+
+/** 知識收斂：把多張便利貼的問題與結論整合成知識、矛盾、假說與未解問題 */
+export interface SynthesizeInput {
+  topic: string;
+  notes: {
+    index: number;
+    question: string;
+    userNotes: string;
+    claims: { index: number; text: string; status: 'ok' | 'insufficient_evidence' | 'needs_check'; relation: 'supports' | 'refutes' | 'context'; support: SupportVerdict | null; quotes: string[] }[];
+    gaps: string[];
+  }[];
+}
+export interface SynthesizeOutput {
+  cards: { kind: 'knowledge' | 'conflict' | 'hypothesis' | 'gap'; title: string; body: string; sources: { note: number; claims: number[] }[] }[];
+  /** 問的是同一件事的便利貼（便利貼編號） */
+  duplicates: number[][];
+}
 
 export interface JudgeOutput {
   verdict: 'supports' | 'partial' | 'contradicts' | 'unrelated';

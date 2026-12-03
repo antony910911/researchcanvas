@@ -1,5 +1,5 @@
 import { purposeDef } from '../domain/purposes';
-import type { Answer, ChatImport, Chunk, Edge, ID, ModelRun, Paper, PoolEntry, Project, Question, SearchRun } from '../domain/types';
+import type { Answer, ChatImport, Chunk, Edge, ID, InsightCard, ModelRun, Paper, PoolEntry, Project, Question, SearchRun } from '../domain/types';
 import { db } from './db';
 
 export const EXPORT_FORMAT = 'research-canvas-export';
@@ -19,6 +19,8 @@ export interface ExportBundle {
   edges: Edge[];
   modelRuns: ModelRun[];
   imports?: ChatImport[];
+  /** 知識收斂卡片（舊版匯出檔沒有） */
+  cards?: InsightCard[];
 }
 
 /** 去掉同步用的內部欄位 _mt */
@@ -43,6 +45,7 @@ export async function exportProject(projectId: ID): Promise<ExportBundle> {
   const edges = await db.edges.where('projectId').equals(projectId).toArray();
   const modelRuns = await db.modelRuns.where('projectId').equals(projectId).toArray();
   const imports = await db.imports.where('projectId').equals(projectId).toArray();
+  const cards = await db.cards.where('projectId').equals(projectId).toArray();
   return {
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
@@ -57,6 +60,7 @@ export async function exportProject(projectId: ID): Promise<ExportBundle> {
     edges: clean(edges),
     modelRuns: clean(modelRuns),
     imports: clean(imports),
+    cards: clean(cards),
   };
 }
 
@@ -64,7 +68,7 @@ export async function importProject(raw: unknown): Promise<Project> {
   const b = raw as ExportBundle;
   if (!b || b.format !== EXPORT_FORMAT) throw new Error('不是 Research Canvas 匯出檔');
   if (b.version > EXPORT_VERSION) throw new Error(`匯出檔版本 ${b.version} 比本程式新，請先更新`);
-  await db.transaction('rw', [db.projects, db.searchRuns, db.poolEntries, db.papers, db.chunks, db.questions, db.answers, db.edges, db.modelRuns, db.imports], async () => {
+  await db.transaction('rw', [db.projects, db.searchRuns, db.poolEntries, db.papers, db.chunks, db.questions, db.answers, db.edges, db.modelRuns, db.imports, db.cards], async () => {
     await db.projects.put(b.project);
     await db.searchRuns.bulkPut(b.searchRuns);
     await db.poolEntries.bulkPut(b.poolEntries);
@@ -75,6 +79,7 @@ export async function importProject(raw: unknown): Promise<Project> {
     await db.edges.bulkPut(b.edges);
     await db.modelRuns.bulkPut(b.modelRuns);
     if (b.imports) await db.imports.bulkPut(b.imports);
+    if (b.cards) await db.cards.bulkPut(b.cards);
   });
   return b.project;
 }
@@ -94,7 +99,7 @@ const STATUS_LABEL = { ok: '證據已比對', insufficient_evidence: '證據不�
 export function toMarkdown(b: ExportBundle): string {
   const papers = new Map(b.papers.map((p) => [p.id, p]));
   const answers = new Map(b.answers.map((a) => [a.id, a]));
-  const anyMock = b.papers.some((p) => p.isMock) || b.answers.some((a) => a.isMock);
+  const anyMock = b.papers.some((p) => p.isMock) || b.answers.some((a) => a.isMock) || !!b.cards?.some((c) => c.isMock);
   const L: string[] = [];
   L.push(`# ${b.project.name}`, '');
   if (b.project.topic) L.push(`主題：${b.project.topic}`, '');
@@ -148,6 +153,17 @@ export function toMarkdown(b: ExportBundle): string {
       L.push('');
     }
     if (q.userNotes.trim()) L.push('### 我的理解', '', q.userNotes, '');
+  }
+  if (b.cards?.length) {
+    const qText = new Map(b.questions.map((q) => [q.id, q.text]));
+    const KIND = { knowledge: '知識', conflict: '矛盾', hypothesis: '假說', gap: '未解問題' } as const;
+    const LEVEL = { ok: '有依據', partial: '部分待查核', none: '推論' } as const;
+    L.push('## 知識收斂', '');
+    for (const c of b.cards) {
+      L.push(`### ${KIND[c.kind]}卡：${c.title}`, '', `${LEVEL[c.evidenceLevel]}｜${c.isMock ? 'MOCK ' : ''}${c.provider}/${c.model}`, '', c.body, '');
+      for (const s of c.sources) L.push(`- 來源：${qText.get(s.questionId) || '（已刪除的便利貼）'}${s.claimIds.length ? `（${s.claimIds.length} 個結論）` : ''}`);
+      L.push('');
+    }
   }
   return L.join('\n');
 }

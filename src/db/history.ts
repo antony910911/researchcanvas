@@ -2,11 +2,11 @@
 // 每個動作前後各拍一次「這個專案的便利貼、關聯、答案、專案本身」的快照，
 // 只記下有變的那幾筆；復原時只把那幾筆改回去，不會蓋掉其他人（或同步進來）的修改。
 import { useSyncExternalStore } from 'react';
-import type { Answer, Edge, ID, Project, Question } from '../domain/types';
+import type { Answer, Edge, ID, InsightCard, Project, Question } from '../domain/types';
 import { db } from './db';
 
-type TableName = 'questions' | 'edges' | 'answers' | 'projects';
-type Row = Question | Edge | Answer | Project;
+type TableName = 'questions' | 'edges' | 'answers' | 'projects' | 'cards';
+type Row = Question | Edge | Answer | Project | InsightCard;
 interface Change {
   table: TableName;
   id: ID;
@@ -47,10 +47,11 @@ function sig(r: Row | undefined): string {
 type Snap = Record<TableName, Map<ID, Row>>;
 
 async function snapshot(projectId: ID): Promise<Snap> {
-  const [questions, edges, project] = await Promise.all([
+  const [questions, edges, project, cards] = await Promise.all([
     db.questions.where('projectId').equals(projectId).toArray(),
     db.edges.where('projectId').equals(projectId).toArray(),
     db.projects.get(projectId),
+    db.cards.where('projectId').equals(projectId).toArray(),
   ]);
   const answers = questions.length ? await db.answers.where('questionId').anyOf(questions.map((q) => q.id)).toArray() : [];
   return {
@@ -58,6 +59,7 @@ async function snapshot(projectId: ID): Promise<Snap> {
     edges: new Map(edges.map((r) => [r.id, r])),
     answers: new Map(answers.map((r) => [r.id, r])),
     projects: new Map(project ? [[project.id, project]] : []),
+    cards: new Map(cards.map((r) => [r.id, r])),
   };
 }
 

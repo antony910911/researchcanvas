@@ -17,8 +17,7 @@ import type {
   ReviewInput,
   ReviewOutput,
   StructuredRequest,
-  StructuredResult,
-} from './types';
+  StructuredResult, SynthesizeInput, SynthesizeOutput } from './types';
 
 /** 小型中英對照字典（僅供 mock 示範） */
 const ZH_EN: [RegExp, string[], string[]][] = [
@@ -201,6 +200,34 @@ function review(input: ReviewInput): ReviewOutput {
   };
 }
 
+/** 知識收斂（規則模擬）：證據已比對的結論做知識卡、反駁或原文相反的做矛盾卡、答案缺口做未解問題卡 */
+function synthesize(input: SynthesizeInput): SynthesizeOutput {
+  const cards: SynthesizeOutput['cards'] = [];
+  const short = (t: string) => t.replace(/^\[MOCK\]\s*/, '').replace(/[？?]$/, '').slice(0, 18);
+  for (const n of input.notes) {
+    const ok = n.claims.filter((c) => c.status === 'ok' && c.relation !== 'refutes');
+    if (ok.length && cards.filter((c) => c.kind === 'knowledge').length < 4)
+      cards.push({ kind: 'knowledge', title: `[MOCK] ${short(n.question)}`, body: `[MOCK] ${ok.slice(0, 2).map((c) => c.text.replace(/^\[MOCK\]\s*/, '')).join('；')}`, sources: [{ note: n.index, claims: ok.slice(0, 2).map((c) => c.index) }] });
+  }
+  const pro = input.notes.flatMap((n) => n.claims.filter((c) => c.relation === 'supports' && c.status !== 'insufficient_evidence').map((c) => ({ note: n.index, claim: c.index })));
+  const con = input.notes.flatMap((n) => n.claims.filter((c) => c.relation === 'refutes' || c.support === 'contradicts').map((c) => ({ note: n.index, claim: c.index })));
+  if (pro.length && con.length)
+    cards.push({ kind: 'conflict', title: '[MOCK] 結果不一致', body: '[MOCK] 有結論支持、也有結論反駁，可能來自不同條件。', sources: [pro[0], con[0]].map((x) => ({ note: x.note, claims: [x.claim] })) });
+  const knowledge = cards.filter((c) => c.kind === 'knowledge');
+  if (knowledge.length >= 2)
+    cards.push({ kind: 'hypothesis', title: '[MOCK] 綜合前兩張知識卡的假說', body: '[MOCK] 這是假說：前兩張知識卡可能有共同機制，需要設計對照實驗驗證。', sources: knowledge.slice(0, 2).flatMap((c) => c.sources) });
+  for (const n of input.notes) {
+    const g = n.gaps[0] ?? (n.claims.length === 0 || n.claims.every((c) => c.status === 'insufficient_evidence') ? `「${short(n.question)}」還沒有足夠證據` : null);
+    if (g && cards.filter((c) => c.kind === 'gap').length < 3) cards.push({ kind: 'gap', title: `[MOCK] ${g.replace(/^\[MOCK\]\s*/, '').slice(0, 20)}？`, body: `[MOCK] ${g.replace(/^\[MOCK\]\s*/, '')}`, sources: [{ note: n.index, claims: [] }] });
+  }
+  const byText = new Map<string, number[]>();
+  for (const n of input.notes) {
+    const k = n.question.replace(/\s+/g, '').replace(/[？?。]$/, '');
+    byText.set(k, [...(byText.get(k) ?? []), n.index]);
+  }
+  return { cards, duplicates: [...byText.values()].filter((g) => g.length >= 2) };
+}
+
 const est = (v: unknown) => Math.ceil(JSON.stringify(v).length / 4);
 
 export const mockProvider: AIProvider = {
@@ -231,6 +258,9 @@ export const mockProvider: AIProvider = {
         break;
       case 'review_question':
         raw = review(req.input as ReviewInput);
+        break;
+      case 'synthesize':
+        raw = synthesize(req.input as SynthesizeInput);
         break;
       case 'judge_support':
       case 'judge_claims':

@@ -12,7 +12,9 @@ import {
   ReactFlow,
   useEdgesState,
   useNodesState,
+  useOnSelectionChange,
   useReactFlow,
+  useStore,
   type Connection,
   type Edge as FlowEdge,
   type Node,
@@ -30,12 +32,14 @@ import { getActiveProvider } from '../ai/registry';
 import { answerMany, notesNeedingAnswer } from '../services/questionService';
 import { useToast } from './ui';
 import { PURPOSES, purposeDef } from '../domain/purposes';
-import type { Answer, Project, Question } from '../domain/types';
+import type { Answer, InsightCard, Project, Question } from '../domain/types';
 import { BOARD_COLORS, BOARD_PATTERNS, isDark, nextNoteColor, NOTE_COLORS, setLook, useLook } from '../look/look';
 import { importSummary } from './ImportCheckView';
 import QuestionEngineDialog from './QuestionEngineDialog';
 import AutoResearchDialog from './AutoResearchDialog';
 import { EXPLORE, ORIGIN_LABEL } from './explore';
+import SynthesizeDialog, { EVIDENCE_LEVEL, INSIGHT_KIND } from './SynthesizeDialog';
+import { CARD_W as INSIGHT_W, deleteCard, updateCard } from '../services/synthesisService';
 
 interface QData extends Record<string, unknown> {
   q: Question;
@@ -52,9 +56,17 @@ interface TData extends Record<string, unknown> {
   onOpenTopic: () => void;
   onAskAI: () => void;
 }
+interface IData extends Record<string, unknown> {
+  card: InsightCard;
+  titles: Map<string, string>;
+  onShowSource: (questionId: string) => void;
+}
 type QNode = Node<QData, 'question'>;
 type TNode = Node<TData, 'topic'>;
-type AnyNode = QNode | TNode;
+type INode = Node<IData, 'insight'>;
+type AnyNode = QNode | TNode | INode;
+
+const KIND_COLOR = { knowledge: '#1f7a3d', conflict: '#b3362c', hypothesis: '#6a5bb5', gap: '#2b5fae' } as const;
 
 /** 白板上的修改都經過這裡，才能復原／重做 */
 const edit = (q: Question, label: string, patch: Partial<Question>, key?: string) =>
@@ -88,6 +100,9 @@ export function NoteSwatches({ value, onChange, size }: { value?: string | null;
   );
 }
 
+/** 只有一張被選取時才顯示工具列（多選時不要疊一堆工具列） */
+const useSoleSelected = (selected: boolean) => useStore((st) => selected && st.nodes.filter((n) => n.selected).length === 1);
+
 const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }: NodeProps<QNode>) {
   const { q, answer, tilt, poolVersion, poolChunkCount } = data;
   const { deleteElements } = useReactFlow();
@@ -98,6 +113,7 @@ const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }
   const paperCount = new Set(answer?.evidence.filter((e) => e.verification === 'verified_quote').map((e) => e.paperId)).size;
   const staleWhy = answer ? staleReasons(answer, q.text, poolVersion, poolChunkCount) : [];
   const color = q.color ?? DEFAULT_NOTE;
+  const sole = useSoleSelected(!!selected);
 
   const startEdit = () => {
     setDraft(q.text);
@@ -116,7 +132,7 @@ const QuestionNode = memo(function QuestionNode({ id, data, selected, dragging }
         minHeight={110}
         onResizeEnd={(_, p) => edit(q, '調整大小', { x: Math.round(p.x), y: Math.round(p.y), w: Math.round(p.width), h: Math.round(p.height) })}
       />
-      <NodeToolbar isVisible={selected && !dragging} position={Position.Top} offset={14}>
+      <NodeToolbar isVisible={sole && !dragging} position={Position.Top} offset={14}>
         <div className="note-toolbar">
           <NoteSwatches value={q.color} onChange={(c) => edit(q, '換顏色', { color: c }, 'color:' + q.id)} size={22} />
           <span className="sep" />
@@ -237,7 +253,52 @@ const TopicNode = memo(function TopicNode({ data, selected }: NodeProps<TNode>) 
   );
 });
 
-const nodeTypes = { question: QuestionNode, topic: TopicNode };
+/** 知識收斂產生的卡片：知識／矛盾／假說／未解問題，連回來源便利貼 */
+const InsightNode = memo(function InsightNode({ id, data, selected, dragging }: NodeProps<INode>) {
+  const { card, titles, onShowSource } = data;
+  const { deleteElements } = useReactFlow();
+  const [showSrc, setShowSrc] = useState(false);
+  const sole = useSoleSelected(!!selected);
+  const kind = INSIGHT_KIND[card.kind];
+  const lvl = EVIDENCE_LEVEL[card.evidenceLevel];
+  const claims = card.sources.reduce((n, s) => n + s.claimIds.length, 0);
+  return (
+    <>
+      <NodeToolbar isVisible={sole && !dragging} position={Position.Top} offset={14}>
+        <div className="note-toolbar">
+          <button className={'btn ghost small' + (showSrc ? ' on' : '')} onClick={() => setShowSrc((v) => !v)} title="這張卡片依據的便利貼">← 來源 {card.sources.length}</button>
+          <span className="sep" />
+          <button className="btn ghost small danger" onClick={() => deleteElements({ nodes: [{ id }] })} title="刪除這張卡片（不影響便利貼）">🗑</button>
+        </div>
+      </NodeToolbar>
+      <NodeToolbar isVisible={sole && showSrc && !dragging} position={Position.Bottom} offset={10}>
+        <div className="isources">
+          {card.sources.map((s) => (
+            <button key={s.questionId} className="btn ghost small" onClick={() => onShowSource(s.questionId)} title="打開這張便利貼的答案與證據">
+              ← {titles.get(s.questionId) || '（已刪除的便利貼）'}{s.claimIds.length ? `（${s.claimIds.length} 個結論）` : ''}
+            </button>
+          ))}
+        </div>
+      </NodeToolbar>
+      <div className={`inode kind-${card.kind}` + (selected ? ' selected' : '')}>
+        <Handle type="target" position={Position.Left} id="l" />
+        <Handle type="target" position={Position.Top} />
+        <Handle type="source" position={Position.Bottom} />
+        <div className="ihead">{kind.icon} {kind.label}卡</div>
+        <div className="ititle">{card.title}</div>
+        <div className="ibody">{card.body}</div>
+        <div className="ifoot">
+          <span className={'badge ' + lvl.cls} title={lvl.title}>{lvl.label}</span>
+          <span className="badge" title="依據的便利貼與答案結論">{card.sources.length} 張便利貼{claims ? ` · ${claims} 個結論` : ''}</span>
+          {card.isMock && <span className="badge mock">MOCK</span>}
+        </div>
+      </div>
+    </>
+  );
+});
+
+const nodeTypes = { question: QuestionNode, topic: TopicNode, insight: InsightNode };
+const isNote = (n: { id: string; type?: string }) => n.type === 'question' && !isTopicNode(n.id);
 
 const PATTERN: Record<string, { variant: BackgroundVariant; gap: number | [number, number]; size: number } | null> = {
   dots: { variant: BackgroundVariant.Dots, gap: 24, size: 2 },
@@ -298,12 +359,16 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
   const [qeOpen, setQeOpen] = useState(false);
   const [autoStart, setAutoStart] = useState<string[] | null>(null);
   const [batch, setBatch] = useState<string | null>(null);
+  const [boxMode, setBoxMode] = useState(false);
+  const [multi, setMulti] = useState<string[]>([]);
+  const [synth, setSynth] = useState<{ ids: string[]; scope: 'selection' | 'board' } | null>(null);
   const batchSignal = useRef<{ cancelled: boolean } | null>(null);
   const hist = useHistory(projectId);
   const topicId = topicNodeId(projectId);
 
   const questions = useLiveQuery(() => db.questions.where('projectId').equals(projectId).toArray(), [projectId]);
   const edges = useLiveQuery(() => db.edges.where('projectId').equals(projectId).toArray(), [projectId]);
+  const cards = useLiveQuery(() => db.cards.where('projectId').equals(projectId).toArray(), [projectId]);
   const poolCount = useLiveQuery(
     () => db.poolEntries.where('[projectId+poolVersion]').equals([projectId, project.currentPoolVersion]).count(),
     [projectId, project.currentPoolVersion],
@@ -333,11 +398,18 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
   const [nodes, setNodes, onNodesChangeBase] = useNodesState<AnyNode>([]);
 
   // 資料庫 → 畫布節點（保留拖拉、縮放中的本地狀態）
+  // 選取狀態：外部的 selected 改變時才重設，其他時候保留（框選的多張不會被洗掉）
+  const lastSelected = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!questions) return;
     const answered = questions.filter((q) => q.latestAnswerId).length;
+    const selChanged = lastSelected.current !== selected;
+    lastSelected.current = selected;
+    const titles = new Map(questions.map((q) => [q.id, q.text]));
     setNodes((prev) => {
       const prevMap = new Map(prev.map((n) => [n.id, n]));
+      const sel = (id: string, isQuestion: boolean) =>
+        !selChanged ? !!prevMap.get(id)?.selected : selected ? id === selected : isQuestion ? false : !!prevMap.get(id)?.selected;
       const tp = prevMap.get(topicId);
       const tBusy = tp?.dragging || tp?.resizing;
       const topic: TNode = {
@@ -345,7 +417,7 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
         type: 'topic',
         position: tBusy ? tp!.position : topicPos,
         data: { project, papers: poolCount ?? 0, answered, notes: questions.length, onOpenTopic, onAskAI: () => setQeOpen(true) },
-        selected: selected === topicId,
+        selected: sel(topicId, false),
         deletable: false,
         width: tBusy ? tp!.width : project.topicW ?? TOPIC_W,
         measured: tp?.measured,
@@ -360,15 +432,27 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
             type: 'question' as const,
             position: busy ? p!.position : { x: q.x, y: q.y },
             data: { q, answer: q.latestAnswerId ? answers?.get(q.latestAnswerId) : undefined, tilt: look.tilt, poolVersion: project.currentPoolVersion, poolChunkCount },
-            selected: q.id === selected,
+            selected: sel(q.id, true),
             width: busy ? p!.width : q.w ?? CARD_W,
             height: busy ? p!.height : q.h,
             measured: p?.measured,
           };
         }),
+        ...(cards ?? []).map((c): INode => {
+          const p = prevMap.get(c.id);
+          return {
+            id: c.id,
+            type: 'insight' as const,
+            position: p?.dragging ? p.position : { x: c.x, y: c.y },
+            data: { card: c, titles, onShowSource: onSelect },
+            selected: sel(c.id, false),
+            width: c.w ?? INSIGHT_W,
+            measured: p?.measured,
+          };
+        }),
       ];
     });
-  }, [questions, answers, selected, setNodes, look.tilt, project, poolCount, poolChunkCount, onOpenTopic]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [questions, answers, cards, selected, setNodes, look.tilt, project, poolCount, poolChunkCount, onOpenTopic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [flowEdges, setFlowEdges, onEdgesChangeBase] = useEdgesState<FlowEdge>([]);
   useEffect(() => {
@@ -380,14 +464,24 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
   }, [edges, setFlowEdges]);
 
   const onNodesChange = useCallback(
-    (changes: NodeChange<AnyNode>[]) => {
-      onNodesChangeBase(changes.filter((c) => c.type !== 'remove'));
-      for (const c of changes) {
-        if (c.type === 'select' && c.selected) onSelect(isTopicNode(c.id) ? null : c.id);
-      }
-    },
-    [onNodesChangeBase, onSelect],
+    (changes: NodeChange<AnyNode>[]) => onNodesChangeBase(changes.filter((c) => c.type !== 'remove')),
+    [onNodesChangeBase],
   );
+
+  // 只選一張便利貼時打開它的答案；選了多張（Shift 點選或框選）就記下來給知識收斂用
+  useOnSelectionChange({
+    onChange: useCallback(({ nodes: ns }: { nodes: Node[] }) => {
+      const notes = ns.filter(isNote).map((n) => n.id);
+      setMulti(notes);
+      if (ns.length === 1 && notes.length === 1) onSelect(notes[0]);
+      else if (ns.length === 1 && isTopicNode(ns[0].id)) onSelect(null);
+    }, [onSelect]),
+  });
+
+  const openSynthesis = () => {
+    if (multi.length >= 2) return setSynth({ ids: multi, scope: 'selection' });
+    setSynth({ ids: (questions ?? []).filter((q) => q.text.trim()).map((q) => q.id), scope: 'board' });
+  };
 
   const onConnect = useCallback((c: Connection) => {
     if (c.source && c.target && !isTopicNode(c.target)) undoable(projectId, '建立關聯', () => addEdge(projectId, c.source, c.target));
@@ -521,21 +615,25 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
             for (const n of moved) {
               const pos = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
               if (isTopicNode(n.id)) await updateProject(projectId, { topicX: pos.x, topicY: pos.y });
+              else if (n.type === 'insight') await updateCard(n.id, pos);
               else await updateQuestion(n.id, pos);
             }
           });
         }}
         onEdgesChange={(changes) => onEdgesChangeBase(changes.filter((c) => c.type !== 'remove'))}
         onBeforeDelete={async ({ nodes: ns }) => {
-          const notes = ns.filter((n) => !isTopicNode(n.id));
+          const notes = ns.filter(isNote);
           // 刪除可以按「復原」救回來，所以只在一次刪很多張時確認
           return notes.length < 3 || window.confirm(`刪除 ${notes.length} 張便利貼及其答案、關聯？（可以按 ↶ 復原）`);
         }}
         onDelete={({ nodes: ns, edges: es }) => {
-          const notes = ns.filter((n) => !isTopicNode(n.id));
-          if (!notes.length && !es.length) return;
-          undoable(projectId, notes.length ? `刪除 ${notes.length} 張便利貼` : '刪除關聯', async () => {
+          const notes = ns.filter(isNote);
+          const insights = ns.filter((n) => n.type === 'insight');
+          if (!notes.length && !insights.length && !es.length) return;
+          const label = notes.length ? `刪除 ${notes.length} 張便利貼` : insights.length ? `刪除 ${insights.length} 張知識卡` : '刪除關聯';
+          undoable(projectId, label, async () => {
             for (const n of notes) await deleteQuestion(n.id);
+            for (const n of insights) await deleteCard(n.id);
             if (es.length) await deleteEdges(es.map((e) => e.id));
           });
           if (notes.length) onSelect(null);
@@ -556,12 +654,14 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
         fitViewOptions={{ padding: 0.3, maxZoom: 1 }}
         deleteKeyCode={['Backspace', 'Delete']}
         multiSelectionKeyCode={['Meta', 'Shift', 'Control']}
+        selectionOnDrag={boxMode}
+        panOnDrag={boxMode ? [1, 2] : true}
         proOptions={{ hideAttribution: true }}
       >
         {pattern && <Background variant={pattern.variant} gap={pattern.gap} size={pattern.size} color="var(--board-ink)" />}
         <Controls showInteractive={false} position="bottom-right" />
         <MiniMap pannable zoomable position="top-right" bgColor="var(--board)"
-          nodeColor={(n) => (n.type === 'topic' ? '#f2f4f7' : (n.data as QData).q.color ?? DEFAULT_NOTE)}
+          nodeColor={(n) => (n.type === 'topic' ? '#f2f4f7' : n.type === 'insight' ? KIND_COLOR[(n.data as IData).card.kind] : (n.data as QData).q.color ?? DEFAULT_NOTE)}
           nodeBorderRadius={6} maskColor={dark ? 'rgba(0,0,0,.45)' : 'rgba(30,34,42,.08)'} style={{ width: 150, height: 96 }} />
       </ReactFlow>
 
@@ -580,6 +680,12 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
         <button className="btn" onClick={() => setQeOpen(true)} title="依主題與研究目的，請 AI 提出第一輪問題（建立地圖、找方法、找數字、找缺口）">🧭 AI 提問</button>
         <button className="btn" onClick={() => setAutoStart(selected && questions?.some((q) => q.id === selected) ? [selected] : (questions ?? []).filter((q) => q.text.trim() && (q.explore ?? 'open') === 'open').map((q) => q.id))}
           title="從選取的便利貼（沒選就從所有「尚未探索」的）出發，自動找答案、追問、一層層往下，碰到你設的上限就停">🤖 自動研究</button>
+        <button className="btn" onClick={openSynthesis}
+          title={multi.length >= 2 ? `把選取的 ${multi.length} 張便利貼整理成知識卡、矛盾卡、假說卡與未解問題` : '把整張白板的便利貼整理成知識卡、矛盾卡、假說卡與未解問題（想只整理一群：先框選）'}>
+          🧩 知識收斂{multi.length >= 2 ? `（${multi.length}）` : ''}
+        </button>
+        <button className={'btn' + (boxMode ? ' on' : '')} onClick={() => setBoxMode((v) => !v)}
+          title={boxMode ? '框選模式：拖拉選取多張便利貼（再按一次回到拖拉移動白板）' : '開啟框選：拖拉一個框選取多張便利貼（電腦也可以按住 Shift 拖拉）'}>⬚ 框選</button>
         <button className="btn" onClick={arrangeByPurpose} title="依研究目的排成四欄">依目的排列</button>
         <button className="btn" onClick={() => fitView({ padding: 0.2, duration: 300 })} title="看到所有便利貼">全覽</button>
         <button className={'btn' + (menu ? ' on' : '')} onClick={() => setMenu((v) => !v)} title="白板顏色、底紋、便利貼顏色">🎨 白板</button>
@@ -587,6 +693,10 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
       {menu && <BoardMenu onClose={() => setMenu(false)} />}
       {qeOpen && (
         <QuestionEngineDialog project={project} poolSize={poolCount ?? 0} onClose={() => setQeOpen(false)}
+          onPlaced={() => setTimeout(() => fitView({ padding: 0.2, duration: 300 }), 120)} />
+      )}
+      {synth && (
+        <SynthesizeDialog projectId={projectId} questionIds={synth.ids} scope={synth.scope} onClose={() => setSynth(null)}
           onPlaced={() => setTimeout(() => fitView({ padding: 0.2, duration: 300 }), 120)} />
       )}
       {autoStart && <AutoResearchDialog projectId={projectId} startIds={autoStart} onClose={() => setAutoStart(null)} />}

@@ -5,6 +5,7 @@ import type {
   ChatImport,
   Chunk,
   Edge,
+  InsightCard,
   ModelRun,
   Paper,
   PoolEntry,
@@ -15,7 +16,7 @@ import type {
 
 /** 需要跨裝置同步的資料表 */
 export const SYNC_TABLES = [
-  'projects', 'searchRuns', 'papers', 'chunks', 'poolEntries', 'questions', 'answers', 'edges', 'modelRuns', 'imports',
+  'projects', 'searchRuns', 'papers', 'chunks', 'poolEntries', 'questions', 'answers', 'edges', 'modelRuns', 'imports', 'cards',
 ] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
@@ -69,6 +70,8 @@ export class ResearchDB extends Dexie {
   kv!: EntityTable<KV, 'k'>;
   /** 段落的語意向量（只存在這台裝置，不同步） */
   embeddings!: EntityTable<StoredEmbedding, 'key'>;
+  /** 知識收斂產生的卡片 */
+  cards!: EntityTable<InsightCard, 'id'>;
 
   constructor(name = 'research-canvas') {
     super(name);
@@ -106,6 +109,8 @@ export class ResearchDB extends Dexie {
       });
     // v4：語意向量快取
     this.version(4).stores({ embeddings: 'key' });
+    // v5：知識收斂卡片
+    this.version(5).stores({ cards: 'id, projectId, _mt' });
     this.trackChanges();
   }
 

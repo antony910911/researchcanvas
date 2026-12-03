@@ -91,6 +91,11 @@ export default function SyncSettings() {
       {test === 'busy' && <span className="badge">處理中…</span>}
       {test && test !== 'busy' && <div className={'small'} style={{ color: test.ok ? 'var(--ok)' : 'var(--bad)' }}>{test.msg}</div>}
       {state.kind === 'error' && on && <div className="small" style={{ color: 'var(--bad)' }}>上次同步失敗：{state.message}</div>}
+      {state.kind === 'idle' && state.skipped && on && (
+        <div className="small" style={{ color: 'var(--warn)' }} title={state.skipped.join('\n')}>
+          有 {state.skipped.length} 筆資料太大，沒辦法同步（{state.skipped.slice(0, 2).join('、')}{state.skipped.length > 2 ? '…' : ''}），其他資料都已同步
+        </div>
+      )}
       {linkShown && (
         <label className="field"><span>複製這個連結（不能自動複製時）</span>
           <input type="text" readOnly value={linkShown} onFocus={(e) => e.currentTarget.select()} />

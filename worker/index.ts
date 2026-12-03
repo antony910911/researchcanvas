@@ -54,7 +54,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     if (url.pathname === '/api/sync/pull' && request.method === 'GET') {
       const since = Number(url.searchParams.get('since') ?? 0) || 0;
       const limit = Number(url.searchParams.get('limit') ?? 0) || undefined;
-      return json(await pull(env.DB, user, since, limit), 200, cors);
+      return new Response(await pull(env.DB, user, since, limit), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors } });
     }
     if (url.pathname === '/api/sync/push' && request.method === 'POST') {
       let body: unknown;

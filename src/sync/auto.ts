@@ -6,7 +6,7 @@ import { getSyncSettings } from './settings';
 
 export type SyncState =
   | { kind: 'off' }
-  | { kind: 'idle'; at: number | null }
+  | { kind: 'idle'; at: number | null; skipped?: string[] }
   | { kind: 'syncing' }
   | { kind: 'pending'; at: number | null }
   | { kind: 'offline'; at: number | null }
@@ -44,7 +44,7 @@ export async function runSync(): Promise<void> {
   set({ kind: 'syncing' });
   try {
     const r = await syncNow();
-    set({ kind: 'idle', at: r.at });
+    set({ kind: 'idle', at: r.at, skipped: r.skipped.length ? r.skipped : undefined });
   } catch (e) {
     set({ kind: 'error', message: (e as Error).message, at: await lastSyncAt() });
   }

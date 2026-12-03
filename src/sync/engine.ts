@@ -5,6 +5,25 @@ import { apiBase, getSyncSettings, type SyncSettings } from './settings';
 import { applyRemotePrefs, hasSecrets, PREFS_ID, PREFS_TABLE, prefsMt, prefsSnapshot, type PrefsSnapshot } from './prefs';
 
 export const PUSH_BATCH = 40;
+/** 一次上傳最多帶多少資料（字元），避免請求太大 */
+export const PUSH_CHARS = 600_000;
+/** 一筆資料的上限（伺服器 D1 單列約 2 MB） */
+export const MAX_RECORD_CHARS = 1_800_000;
+/** 下載一頁最多幾筆；伺服器出錯時改用較小的頁 */
+const PULL_LIMIT = 300;
+const PULL_SMALL = 40;
+
+/**
+ * 上傳順序：先傳小而重要的（專案、便利貼、答案），文獻段落這種大量的放後面。
+ * 每張表各自記住傳到哪裡，傳一批記一批：中途斷掉（關 App、iPad 進背景、網路不穩）下次從斷點接著傳，
+ * 不會每次從頭來、也不會讓後面的便利貼永遠排不到。
+ */
+export const PUSH_ORDER: readonly SyncTable[] = ['projects', 'questions', 'edges', 'answers', 'cards', 'poolEntries', 'papers', 'searchRuns', 'imports', 'chunks', 'modelRuns'];
+
+export const TABLE_LABEL: Record<SyncTable, string> = {
+  projects: '專案', questions: '便利貼', edges: '關聯線', answers: '答案', cards: '知識卡', poolEntries: '文獻池',
+  papers: '文獻', searchRuns: '檢索紀錄', imports: 'ChatGPT 匯入', chunks: '文獻段落', modelRuns: 'AI 使用紀錄',
+};
 /** 上傳游標往前重疊的時間，避免漏掉跨越游標時間點才提交的交易 */
 const OVERLAP_MS = 5000;
 
@@ -21,6 +40,8 @@ export interface SyncReport {
   pushed: number;
   pulled: number;
   at: number;
+  /** 太大而無法同步、略過的資料（例如「文獻：某篇標題」） */
+  skipped: string[];
 }
 
 export class SyncHttpError extends Error {
@@ -68,8 +89,8 @@ export async function serverStatus(s = getSyncSettings()) {
   return api<{ user: string; records: number; seq: number }>(s, '/api/sync/status');
 }
 
-/** 收集上次上傳後的本機修改 */
-async function localChanges(since: number, withPrefs: boolean, withSecrets: boolean): Promise<{ recs: Remote[]; stoneKeys: string[] }> {
+/** 設定與刪除墓碑（量少，每次先傳） */
+async function prefsAndStones(withPrefs: boolean, withSecrets: boolean): Promise<{ recs: Remote[]; stoneKeys: string[] }> {
   const recs: Remote[] = [];
   if (withPrefs) {
     // 設定：改過才上傳；第一次同步時，有填金鑰就上傳（時間設很舊，雲端若有較新的會保留雲端的）
@@ -85,16 +106,79 @@ async function localChanges(since: number, withPrefs: boolean, withSecrets: bool
     if (scrub) recs.push({ t: PREFS_TABLE, id: PREFS_ID, mt: mt + 1, del: false, data: snap as unknown as Record<string, unknown> });
     else if ((mt > (await getKV('sync.prefsMt', 0)) && mt > 0) || (first && hasAny)) recs.push({ t: PREFS_TABLE, id: PREFS_ID, mt: mt || 1, del: false, data: snap as unknown as Record<string, unknown> });
   }
-  for (const t of SYNC_TABLES) {
-    const rows = (await db.table(t).where('_mt').above(since).toArray()) as (Record<string, unknown> & { id: string; _mt: number })[];
-    for (const r of rows) {
-      const { _mt, ...data } = r;
-      recs.push({ t, id: r.id, mt: _mt, del: false, data });
-    }
-  }
   const stones = await db.tombstones.toArray();
   for (const s of stones) recs.push({ t: s.t, id: s.id, mt: s.mt, del: true, data: null });
   return { recs, stoneKeys: stones.map((s) => s.key) };
+}
+
+/** 把資料切成每批最多 PUSH_BATCH 筆、PUSH_CHARS 字元 */
+function batches(recs: { rec: Remote; size: number }[]): { rec: Remote; size: number }[][] {
+  const out: { rec: Remote; size: number }[][] = [];
+  let cur: { rec: Remote; size: number }[] = [];
+  let chars = 0;
+  for (const r of recs) {
+    if (cur.length && (cur.length >= PUSH_BATCH || chars + r.size > PUSH_CHARS)) {
+      out.push(cur);
+      cur = [];
+      chars = 0;
+    }
+    cur.push(r);
+    chars += r.size;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+const describeRec = (r: Remote) => {
+  const d = r.data as { title?: string; text?: string; name?: string } | null;
+  const name = d?.title ?? d?.name ?? d?.text ?? r.id;
+  return `${TABLE_LABEL[r.t as SyncTable] ?? r.t}：${String(name).slice(0, 30)}`;
+};
+
+/** 上傳一張表上次之後的修改；每傳完一批就記下進度 */
+async function pushTable(s: SyncSettings, t: SyncTable, t0: number, skipped: string[]): Promise<number> {
+  const key = `sync.push.${t}`;
+  // 還沒有這張表的進度（剛更新到這個版本）：從頭檢查一次，補上之前沒傳成功的資料；伺服器已有的會略過不重寫
+  // partial：上次傳到一半，從最後傳成功的那筆接著傳（同一時間的那幾筆重傳也沒關係）；
+  // 傳完整張表時往前重疊幾秒，避免漏掉剛好跨過游標時間才提交的修改
+  const cursor = await getKV<{ mt: number; partial: boolean } | number>(key, 0);
+  const { mt: cMt, partial } = typeof cursor === 'number' ? { mt: cursor, partial: false } : cursor;
+  const from = partial ? cMt : cMt ? cMt - OVERLAP_MS : 0;
+  const rows = (await db.table(t).where('_mt').aboveOrEqual(from).sortBy('_mt')) as (Record<string, unknown> & { id: string; _mt: number })[];
+  const recs: { rec: Remote; size: number }[] = [];
+  for (const r of rows) {
+    const { _mt, ...data } = r;
+    const rec: Remote = { t, id: r.id, mt: _mt, del: false, data };
+    const size = JSON.stringify(data).length;
+    // 單筆太大，伺服器存不下：略過並告訴使用者，不要卡住後面的資料
+    if (size > MAX_RECORD_CHARS) skipped.push(describeRec(rec));
+    else recs.push({ rec, size });
+  }
+  for (const b of batches(recs)) {
+    try {
+      await api(s, '/api/sync/push', { method: 'POST', body: JSON.stringify({ records: b.map((x) => x.rec) }) });
+    } catch (e) {
+      if (!(e instanceof SyncHttpError && e.status === 413) || b.length === 1) {
+        if (e instanceof SyncHttpError && e.status === 413) {
+          skipped.push(describeRec(b[0].rec));
+          continue;
+        }
+        throw new SyncHttpError(e instanceof SyncHttpError ? e.status : 0, `上傳「${TABLE_LABEL[t]}」時失敗：${(e as Error).message}`);
+      }
+      // 這一批被伺服器嫌太大：一筆一筆重傳，只略過真的太大的那幾筆
+      for (const x of b) {
+        try {
+          await api(s, '/api/sync/push', { method: 'POST', body: JSON.stringify({ records: [x.rec] }) });
+        } catch (e2) {
+          if (e2 instanceof SyncHttpError && e2.status === 413) skipped.push(describeRec(x.rec));
+          else throw new SyncHttpError(e2 instanceof SyncHttpError ? e2.status : 0, `上傳「${TABLE_LABEL[t]}」時失敗：${(e2 as Error).message}`);
+        }
+      }
+    }
+    await setKV(key, { mt: b[b.length - 1].rec.mt, partial: true });
+  }
+  await setKV(key, { mt: Math.max(t0, recs.length ? recs[recs.length - 1].rec.mt : 0), partial: false });
+  return recs.length;
 }
 
 /** 套用雲端變更：本機較新的不覆蓋 */
@@ -160,6 +244,7 @@ async function doSync(s: SyncSettings): Promise<SyncReport> {
   if ((await getKV('sync.ident', '')) !== ident) {
     await setKV('sync.ident', ident);
     await setKV('sync.lastPush', 0);
+    for (const t of PUSH_ORDER) await setKV(`sync.push.${t}`, 0);
     await setKV('sync.pullSeq', 0);
     await setKV('sync.prefsPushed', false);
     await setKV('sync.prefsMt', 0);
@@ -168,27 +253,40 @@ async function doSync(s: SyncSettings): Promise<SyncReport> {
   const withPrefs = s.prefs !== false;
   const withSecrets = withPrefs && s.secrets === true;
 
-  // 1. 上傳
+  // 1. 上傳：設定與刪除先傳，再依 PUSH_ORDER 一張表一張表傳
   const t0 = Date.now();
-  const lastPush = await getKV('sync.lastPush', 0);
-  const { recs, stoneKeys } = await localChanges(lastPush ? lastPush - OVERLAP_MS : 0, withPrefs, withSecrets);
+  const skipped: string[] = [];
+  const { recs, stoneKeys } = await prefsAndStones(withPrefs, withSecrets);
   for (let i = 0; i < recs.length; i += PUSH_BATCH) {
     await api(s, '/api/sync/push', { method: 'POST', body: JSON.stringify({ records: recs.slice(i, i + PUSH_BATCH) }) });
   }
   await db.tombstones.bulkDelete(stoneKeys);
-  await setKV('sync.lastPush', t0);
   if (withPrefs) {
     await setKV('sync.prefsPushed', true);
     const p = recs.find((r) => r.t === PREFS_TABLE);
     if (p) await setKV('sync.prefsMt', p.mt);
     await setKV('sync.secretsScrubbed', !withSecrets);
   }
+  let pushed = recs.length;
+  for (const t of PUSH_ORDER) pushed += await pushTable(s, t, t0, skipped);
+  await setKV('sync.lastPush', t0);
 
   // 2. 下載
   let since = await getKV('sync.pullSeq', 0);
   let pulled = 0;
   for (;;) {
-    const page = await api<{ records: Remote[]; next: number; more: boolean }>(s, `/api/sync/pull?since=${since}`);
+    let page: { records: Remote[]; next: number; more: boolean };
+    try {
+      page = await api(s, `/api/sync/pull?since=${since}&limit=${PULL_LIMIT}`);
+    } catch (e) {
+      // 伺服器處理不了這麼大的一頁（例如免費方案的 CPU 限制）：改用小頁再試一次
+      if (!(e instanceof SyncHttpError && e.status >= 500)) throw e;
+      try {
+        page = await api(s, `/api/sync/pull?since=${since}&limit=${PULL_SMALL}`);
+      } catch (e2) {
+        throw new SyncHttpError(e2 instanceof SyncHttpError ? e2.status : 0, `下載時失敗：${(e2 as Error).message}`);
+      }
+    }
     pulled += await applyRemote(page.records, withPrefs, withSecrets);
     since = page.next;
     await setKV('sync.pullSeq', since);
@@ -196,7 +294,7 @@ async function doSync(s: SyncSettings): Promise<SyncReport> {
   }
   const at = Date.now();
   await setKV('sync.lastAt', at);
-  return { pushed: recs.length, pulled, at };
+  return { pushed, pulled, at, skipped };
 }
 
 export const lastSyncAt = () => getKV<number | null>('sync.lastAt', null);

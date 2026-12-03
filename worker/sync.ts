@@ -144,15 +144,31 @@ interface Row {
   data: string | null;
 }
 
-/** 下載：回傳伺服器序號大於 since 的變更 */
-export async function pull(db: D1Database, user: string, since: number, limit = MAX_PULL) {
+/** 一頁下載最多帶多少資料（字元）：太大的回應會讓免費方案的 Worker 超過 CPU 或記憶體限制而失敗 */
+export const MAX_PULL_CHARS = 1_000_000;
+
+/**
+ * 下載：回傳伺服器序號大於 since 的變更（JSON 字串）。
+ * 存的 data 本來就是 JSON，直接接進回應，不再解析一次再轉回字串（省 Worker 的 CPU）。
+ * 一頁的資料量超過 MAX_PULL_CHARS 就先停（至少一筆），more = true 讓 App 接著要下一頁。
+ */
+export async function pull(db: D1Database, user: string, since: number, limit = MAX_PULL): Promise<string> {
   const n = Math.min(Math.max(1, limit), MAX_PULL);
   const { results } = await db
     .prepare('SELECT seq, tbl, id, mt, del, data FROM records WHERE user = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3')
     .bind(user, since, n)
     .all<Row>();
-  const records = results.map((r) => ({ t: r.tbl, id: r.id, mt: r.mt, del: !!r.del, data: r.data ? JSON.parse(r.data) : null, seq: r.seq }));
-  return { records, next: records.length ? records[records.length - 1].seq : since, more: records.length === n };
+  const parts: string[] = [];
+  let chars = 0;
+  let next = since;
+  for (const r of results) {
+    if (parts.length && chars + (r.data?.length ?? 0) > MAX_PULL_CHARS) break;
+    chars += r.data?.length ?? 0;
+    parts.push(`{"t":${JSON.stringify(r.tbl)},"id":${JSON.stringify(r.id)},"mt":${r.mt},"del":${r.del ? 'true' : 'false'},"data":${r.data ?? 'null'},"seq":${r.seq}}`);
+    next = r.seq;
+  }
+  const more = parts.length < results.length || results.length === n;
+  return `{"records":[${parts.join(',')}],"next":${next},"more":${more}}`;
 }
 
 export async function status(db: D1Database, user: string) {

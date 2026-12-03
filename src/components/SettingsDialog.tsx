@@ -152,7 +152,7 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
             </ol>
             <strong>免費層的限制</strong>
             <ul style={{ margin: '4px 0', paddingLeft: 18 }}>
-              <li>有每分鐘與每日次數上限（依模型而異，Flash 約每分鐘 10 次）。超過時會自動等待重試，仍失敗會清楚提示，不會改用 Mock。</li>
+              <li>有每分鐘與每日次數上限（依模型而異，Flash 約每分鐘 10 次）。每分鐘超過時會自動等待重試；某個模型當天額度用完時，會暫時改用其他 Gemini 模型（各模型額度分開算），全部用完才請你轉交給 AI 助手，不會改用 Mock。</li>
               <li>匯入 ChatGPT 對話時，每句主張約用 2 次呼叫；長對話可能要等幾分鐘或分天進行。</li>
               <li><strong>隱私：</strong>Google 可能用免費層的輸入內容改進產品（含人工審閱）。未發表的資料、病人資料等機密內容請改用 Ollama。</li>
               <li>金鑰只存在這台裝置的瀏覽器，直接送到 Google，不經過任何其他伺服器。請勿在共用電腦上儲存。</li>
@@ -192,6 +192,17 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
             </ol>
             本網站是 https 時，Safari 會擋下對 http 網址（含 http://localhost）的呼叫；Mac 上請改用 Chrome／Edge，或使用 Tailscale 的 https 網址。
             {mixed && <div style={{ color: mixed.blocked ? 'var(--bad)' : 'var(--warn)', marginTop: 4 }}>⚠ {mixed.message}</div>}
+          </div>
+        </div>
+
+        {/* 轉交給 AI 助手 */}
+        <div style={box}>
+          <Radio id="handoff">轉交給 AI 助手（ChatGPT／Claude 等）<span className="badge">不需要金鑰</span></Radio>
+          <div className="small muted" style={{ marginTop: 4 }}>
+            每次要用 AI 時，App 會整理好提示讓你一鍵複製，貼到你已經在用的 AI 助手，再把它的回覆貼回來。
+            不吃 Gemini 額度，但每一步都要手動複製貼上（回答問題時若有勾「檢查原文是否真的支持結論」，每題是兩步）。
+            貼回來的內容一樣要通過證據閘門與來源檢查。
+            <br />選 Gemini 時，如果今天所有 Gemini 模型的免費額度都用完，也會自動跳出轉交視窗，不用來這裡切換。
           </div>
         </div>
 

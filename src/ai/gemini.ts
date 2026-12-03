@@ -1,6 +1,7 @@
 // Google Gemini API（免費層可用）。瀏覽器直接呼叫，金鑰只存在這台裝置。
 // 免費層有速率限制，且 Google 可能用免費層的內容改進產品 → 機密資料請改用 Ollama。
 import { HttpError, MIN_INTERVAL, request } from '../sources/http';
+import { HANDOFF_CANCELLED, handoffGenerate, hasHandoffHost } from './handoff';
 import { buildPrompt } from './prompts';
 import { getAISettings, setAISettings } from './settings';
 import type { AIProvider, HealthStatus, StructuredRequest, StructuredResult } from './types';
@@ -15,9 +16,19 @@ export function applyGeminiRate() {
   MIN_INTERVAL[HOST] = Math.ceil(60000 / rpm);
 }
 
-/** 429 時依 Google 回傳的 retryDelay 等待（最多 60 秒） */
+/** 這個 429 是「今天的次數用完」（等幾秒也沒用），不是每分鐘的速率限制 */
+export const isDailyQuota = (e: unknown) => e instanceof HttpError && e.status === 429 && /PerDay/i.test(e.body);
+
+/** 今天額度已用完的模型（只記在記憶體、以太平洋時間的日期為準，隔天自動恢復） */
+const exhausted = new Map<string, string>();
+const quotaDay = () => new Date(Date.now() - 8 * 3600 * 1000).toISOString().slice(0, 10);
+const isExhausted = (m: string) => exhausted.get(m) === quotaDay();
+export const resetGeminiQuotaMemory = () => exhausted.clear();
+
+/** 429 時依 Google 回傳的 retryDelay 等待（最多 60 秒）；每日額度用完就不等，直接換模型 */
 function retryDelay(e: HttpError, attempt: number): number | null {
   if (e.status !== 429) return null;
+  if (isDailyQuota(e)) return -1;
   const m = e.body.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
   return Math.min(60000, m ? Number(m[1]) * 1000 + 500 : 15000 * (attempt + 1));
 }
@@ -40,7 +51,10 @@ export function geminiErrorMessage(e: unknown): string {
       const g = googleMessage(e);
       return `Gemini 無法使用這個模型${g ? `（Google：${g}）` : ''}，請到設定按「連線測試」，會自動改選可用的模型`;
     }
-    if (e.status === 429) return 'Gemini 免費額度已達上限（每分鐘或每日次數），請稍後再試，或在設定降低每分鐘呼叫次數';
+    if (e.status === 429)
+      return isDailyQuota(e)
+        ? 'Gemini 今天的免費額度用完了（已試過其他可用的 Gemini 模型），明天會重置；也可以在設定改用「轉交給 AI 助手」或 Ollama'
+        : 'Gemini 免費額度已達上限（每分鐘或每日次數），請稍後再試，或在設定降低每分鐘呼叫次數';
     const g = googleMessage(e);
     return `Gemini 錯誤 ${e.status}${g ? `：${g}` : ''}`;
   }
@@ -92,19 +106,41 @@ export const geminiProvider: AIProvider = {
         },
         { timeoutMs: 90000, retries: 2, retryDelay },
       );
-    let text: string;
-    try {
-      text = await call(model);
-    } catch (e) {
-      // 選的模型已下架或不開放：自動換成這個金鑰可用的模型，再試一次
-      const alt = e instanceof HttpError && e.status === 404 ? await switchToWorkingModel(apiKey, model) : null;
-      if (!alt) throw new Error(geminiErrorMessage(e));
-      model = alt;
+    let text: string | null = null;
+    let lastErr: unknown = null;
+    if (!isExhausted(model)) {
       try {
         text = await call(model);
-      } catch (e2) {
-        throw new Error(geminiErrorMessage(e2));
+      } catch (e) {
+        lastErr = e;
+        if (isDailyQuota(e)) exhausted.set(model, quotaDay());
+        else {
+          // 選的模型已下架或不開放：自動換成這個金鑰可用的模型，再試一次
+          const alt = e instanceof HttpError && e.status === 404 ? await switchToWorkingModel(apiKey, model) : null;
+          if (!alt) throw new Error(geminiErrorMessage(e));
+          model = alt;
+          try {
+            text = await call(model);
+          } catch (e2) {
+            throw new Error(geminiErrorMessage(e2));
+          }
+        }
       }
+    }
+    if (text === null) {
+      // 今天的額度用完：每個模型的免費額度分開計算，暫時改用其他 Gemini 模型（不改設定，明天自動回到原本的模型）
+      const r = await callFallback(apiKey, model, call);
+      if (!r) {
+        const quotaMsg = geminiErrorMessage(lastErr ?? new HttpError(429, 'quota', 'PerDay'));
+        // 所有 Gemini 模型都用完：請使用者轉交給自己的 AI 助手（取消就照原本回報額度用完）
+        if (!hasHandoffHost()) throw new Error(quotaMsg);
+        try {
+          return await handoffGenerate(req, 'Gemini 今天的免費額度都用完了（明天會重置）。可以先把這一步交給你自己的 AI 助手。');
+        } catch (e) {
+          throw new Error((e as Error).message === HANDOFF_CANCELLED ? quotaMsg : (e as Error).message);
+        }
+      }
+      ({ model, text } = r);
     }
     const res = JSON.parse(text) as GenerateResponse;
     if (res.promptFeedback?.blockReason) throw new Error(`Gemini 拒絕回應（${res.promptFeedback.blockReason}）`);
@@ -125,6 +161,26 @@ export const geminiProvider: AIProvider = {
     throw new Error('Gemini embedding 尚未啟用（目前檢索使用關鍵字比對）');
   },
 };
+
+/** 主要模型今天的額度用完時，依序試其他模型（最多 4 個）；額度也用完的記下來，今天不再試 */
+async function callFallback(apiKey: string, primary: string, call: (m: string) => Promise<string>): Promise<{ model: string; text: string } | null> {
+  let list: { id: string }[];
+  try {
+    list = await listGeminiModels(apiKey);
+  } catch {
+    return null;
+  }
+  const candidates = rankGeminiModels(list.filter((x) => x.id !== primary && !isExhausted(x.id) && !/pro/.test(x.id))).slice(0, 4);
+  for (const m of candidates) {
+    try {
+      return { model: m.id, text: await call(m.id) };
+    } catch (e) {
+      if (isDailyQuota(e)) exhausted.set(m.id, quotaDay());
+      else if (!(e instanceof HttpError && (e.status === 404 || e.status === 429))) throw new Error(geminiErrorMessage(e));
+    }
+  }
+  return null;
+}
 
 /** 列出此金鑰可用、支援 generateContent 的模型 */
 export async function listGeminiModels(apiKey: string): Promise<{ id: string; label: string }[]> {

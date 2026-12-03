@@ -12,6 +12,7 @@ import TopicDialog from './components/TopicDialog';
 import ImportDialog from './components/ImportDialog';
 import ProjectsDialog from './components/ProjectsDialog';
 import { download, ToastProvider, useToast } from './components/ui';
+import HandoffHost from './components/HandoffHost';
 import { PaperViewerProvider } from './components/PaperViewer';
 import { fetchFullTextForPool } from './services/fulltextService';
 import { db } from './db/db';
@@ -226,7 +227,7 @@ function Workspace() {
           </button>
         )}
         <button className="btn ghost" onClick={() => setSettingsOpen(true)} title="外觀、AI 模型、跨裝置同步與文獻資料庫設定">
-          ⚙️ 設定<span className={'badge' + (provider.isMock ? ' mock' : '')} style={{ marginLeft: 6 }}>{provider.isMock ? 'AI: MOCK' : `AI: ${provider.id === 'gemini' ? 'Gemini' : 'Ollama'}`}</span>
+          ⚙️ 設定<span className={'badge' + (provider.isMock ? ' mock' : '')} style={{ marginLeft: 6 }}>{provider.isMock ? 'AI: MOCK' : `AI: ${provider.id === 'gemini' ? 'Gemini' : provider.id === 'handoff' ? '轉交' : 'Ollama'}`}</span>
         </button>
         <button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>
       </div>
@@ -294,6 +295,7 @@ export default function App() {
       <ReactFlowProvider>
         <PaperViewerProvider>
           <Workspace />
+          <HandoffHost />
         </PaperViewerProvider>
       </ReactFlowProvider>
     </ToastProvider>

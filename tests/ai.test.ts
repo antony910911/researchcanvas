@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { geminiProvider } from '../src/ai/gemini';
+import { geminiProvider, resetGeminiQuotaMemory } from '../src/ai/gemini';
 import { ollamaProvider } from '../src/ai/ollama';
 import { buildPrompt } from '../src/ai/prompts';
 import { DEFAULT_AI, getAISettings, setAISettings } from '../src/ai/settings';
@@ -23,6 +23,7 @@ function memoryStorage() {
 }
 
 beforeEach(() => {
+  resetGeminiQuotaMemory();
   vi.stubGlobal('localStorage', memoryStorage());
   setAISettings({ ...DEFAULT_AI, gemini: { apiKey: 'AIzaTEST', model: 'gemini-2.5-flash', rpm: 60000 } });
 });
@@ -121,6 +122,28 @@ describe('Gemini adapter', () => {
     expect(r.model).toBe('gemini-3-flash');
     expect(getAISettings().gemini.model).toBe('gemini-3-flash');
     expect(r.data.concepts).toEqual(['anaerobic digestion']);
+  });
+  const DAILY = '{"error":{"code":429,"details":[{"violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}';
+  const quotaGoogle = (spent: string[]) => vi.fn(async (url: string) => {
+    if (url.includes('/models?')) return new Response(LIST);
+    const m = url.match(/models\/([^:?]+):generateContent/)!;
+    if (spent.includes(m[1])) return new Response(DAILY, { status: 429 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(KW_JSON) }] } }] }));
+  });
+  it('今天的額度用完：不等待，暫時改用其他 Gemini 模型，設定不變，之後直接用替代模型', async () => {
+    const f = quotaGoogle(['gemini-2.5-flash']);
+    vi.stubGlobal('fetch', f);
+    const r = await geminiProvider.generateStructured(KW_REQ);
+    expect(r.model).toBe('gemini-3-flash');
+    expect(getAISettings().gemini.model).toBe('gemini-2.5-flash');
+    const before = f.mock.calls.filter(([u]) => String(u).includes('gemini-2.5-flash:generateContent')).length;
+    expect(before).toBe(1); // 每日額度不重試
+    await geminiProvider.generateStructured(KW_REQ);
+    expect(f.mock.calls.filter(([u]) => String(u).includes('gemini-2.5-flash:generateContent')).length).toBe(1);
+  });
+  it('所有 Gemini 模型今天都用完：說明明天重置，以及可以改用轉交或 Ollama', async () => {
+    vi.stubGlobal('fetch', quotaGoogle(['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash', 'gemini-3-flash-preview']));
+    await expect(geminiProvider.generateStructured(KW_REQ)).rejects.toThrow(/今天的免費額度用完/);
   });
   it('連線測試會實際試生成，不會只查到模型就說成功', async () => {
     vi.stubGlobal('fetch', fakeGoogle(['gemini-2.5-flash', 'gemini-3-flash']));

@@ -1,5 +1,6 @@
 import { touchPrefs } from '../sync/prefsClock';
 import { geminiProvider } from './gemini';
+import { handoffProvider } from './handoff';
 import { mockProvider } from './mockProvider';
 import { ollamaProvider } from './ollama';
 import type { AIProvider, ProviderId } from './types';
@@ -30,6 +31,7 @@ function pending(id: ProviderId, label: string): AIProvider {
 export const PROVIDERS: AIProvider[] = [
   geminiProvider,
   ollamaProvider,
+  handoffProvider,
   mockProvider,
   pending('claude', 'Claude（付費，日後）'),
   pending('openai', 'OpenAI GPT（付費，日後）'),
